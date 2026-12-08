@@ -43,6 +43,34 @@
       "when": 1790039122927,
       "tag": "0005_una-reemision",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796158514744,
+      "tag": "0006_eventos-compartidos",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796158689777,
+      "tag": "0007_retiro-de-aviso",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796753052893,
+      "tag": "0008_actas",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796753176519,
+      "tag": "0009_revision-del-evento",
+      "breakpoints": true
     }
   ]
 }

@@ -1,3 +1,11 @@
+type ActaDeSalida {
+  ambito: String!
+  fecha: String!
+  id: ID!
+  revision: Int!
+  url: String!
+}
+
 """
 Un archivo colgado del permiso: una planificacion, un croquis.
 """
@@ -31,6 +39,14 @@ type AlcanceDelPedido {
   distritosVisibles: [ID!]!
   esAdministrador: Boolean!
   gruposVisibles: [ID!]!
+}
+
+"""
+Recurso al que pertenece el acta.
+"""
+enum AmbitoDeActa {
+  evento
+  permiso
 }
 
 """
@@ -135,6 +151,15 @@ input DatosDePersona {
   tipoDeDocumento: TipoDeDocumento!
 }
 
+type DatosVigentesDeSalida {
+  actas: [ActaDeSalida!]!
+  direccion: String!
+  localidad: String!
+  lugar: String!
+  provincia: String!
+  recorrido: String
+}
+
 """
 La nómina que un grupo presenta en una fecha.
 """
@@ -235,6 +260,22 @@ enum EstadoDePermiso {
   borrador
   emitido
   firmado
+}
+
+type EventoCompartido {
+  actas: [ActaDeSalida!]!
+  desde: String!
+  direccion: String!
+  distritoId: ID
+  hasta: String!
+  id: ID!
+  localidad: String!
+  lugar: String!
+  nombre: String!
+  provincia: String!
+  recorrido: String
+  responsableGeneral: String!
+  telefono: String!
 }
 
 type EventoDeAuditoria {
@@ -371,6 +412,16 @@ type Mutation {
   Ultimo paso: valida lo recibido y deja el archivo usable.
   """
   confirmarSubida(id: ID!): ID!
+  crearEvento(
+    desde: String!
+    distritoId: ID
+    hasta: String!
+    nombre: String!
+    recorrido: String
+    responsableGeneral: String!
+    sede: SedeDeSalidaInput!
+    telefono: String!
+  ): EventoCompartido!
   crearPermiso(
     comoSeViaja: String
     desde: String!
@@ -380,8 +431,10 @@ type Mutation {
     localidad: String!
     lugar: String!
     provincia: String!
+    recorrido: String
     telefono: String!
   ): Permiso!
+  crearPermisoDeEvento(comoSeViaja: String, grupoId: ID!, participacionId: ID!): Permiso!
 
   """
   Da de alta una persona y la inscribe en un grupo.
@@ -400,6 +453,13 @@ type Mutation {
   editarPersona(datos: DatosDePersona!, personaId: ID!): Boolean!
   elegirResponsable(permisoId: ID!, personaId: ID!): Permiso!
   elegirUnidades(permisoId: ID!, unidadIds: [ID!]!): Permiso!
+  emitirActa(
+    ambito: AmbitoDeActa!
+    personaIds: [ID!]
+    recorrido: String
+    recursoId: ID!
+    sede: SedeDeSalidaInput
+  ): ActaDeSalida!
   emitirPermiso(permisoId: ID!): Emision!
 
   """
@@ -442,6 +502,7 @@ type Mutation {
   Crea un borrador nuevo con los datos de un permiso anulado.
   """
   reEmitirPermiso(permisoId: ID!): Permiso!
+  registrarAviso(eventoId: ID!, grupoId: ID!, va: Boolean!): Boolean!
   registrarPago(
     fecha: String!
     grupoId: ID!
@@ -488,6 +549,13 @@ type PaginaDeAuditoria {
   eventos: [EventoDeAuditoria!]!
 }
 
+type ParticipacionDeEvento {
+  grupoId: ID!
+  id: ID!
+  permisoFirmado: Boolean!
+  va: Boolean!
+}
+
 type Participante {
   marca: String!
   personaId: ID!
@@ -518,6 +586,7 @@ Un permiso de salida: lo que un grupo presenta para salir o acampar.
 type Permiso {
   adjuntos: [Adjunto!]!
   comoSeViaja: String
+  datosVigentes: DatosVigentesDeSalida!
   desde: String!
   direccion: String!
 
@@ -536,6 +605,8 @@ type Permiso {
   id: ID!
   localidad: String!
   lugar: String!
+  nominaVigente: [ParticipanteEmitido!]!
+  participacionId: ID
 
   """
   Los elegidos mientras es borrador.
@@ -543,7 +614,9 @@ type Permiso {
   participantes: [Participante!]!
   pdfId: ID
   provincia: String!
+  recorrido: String
   reemplazaA: ID
+  responsableGeneral: String
   responsableId: ID
   telefono: String!
 
@@ -666,6 +739,7 @@ type Query {
   El arbol de la diocesis: distritos, sus grupos y sus unidades.
   """
   distritos: [Distrito!]!
+  eventosCompartidos: [EventoCompartido!]!
 
   """
   Mira un enlace sin consumirlo. No pide sesión: el secreto es la autorización, y quien lo tiene ya podría consumirlo.
@@ -677,6 +751,7 @@ type Query {
   """
   jefesDeGrupos(fecha: String!, grupoIds: [ID!]!): [JefeDeGrupo!]!
   movimientosDeTesoreria(grupoId: ID!): [MovimientoDeTesoreria!]!
+  participacionesDeEvento(eventoId: ID!, grupoId: ID): [ParticipacionDeEvento!]!
 
   """
   Null si quien pregunta no es autoridad diocesana de Tesorería.
@@ -756,6 +831,13 @@ enum Rol {
   jefeScoutDiocesano
   secretariaDeGrupo
   tesoreriaDiocesana
+}
+
+input SedeDeSalidaInput {
+  direccion: String!
+  localidad: String!
+  lugar: String!
+  provincia: String!
 }
 
 """

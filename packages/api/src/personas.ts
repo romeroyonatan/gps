@@ -15,12 +15,13 @@ import { useMutacion, useTransporte } from './proveedor'
 
 /** Las personas de un grupo. No hay lista global: a una persona se llega por su
  *  grupo, que es como esta pensada la pantalla. */
-export function usePersonasDelGrupo(grupoId: string) {
+export function usePersonasDelGrupo(grupoId: string, habilitada = true) {
   const transporte = useTransporte()
   return useQuery({
     // El grupoId va en la clave: sin el, dos grupos compartirian la misma
     // entrada de cache y el segundo mostraria las personas del primero.
     queryKey: ['personas', grupoId],
+    enabled: habilitada,
     queryFn: () => transporte.ejecutar(PersonasDocument, { grupoId }),
   })
 }

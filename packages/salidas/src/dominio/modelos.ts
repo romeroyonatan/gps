@@ -18,6 +18,10 @@ export type Estado = (typeof ESTADOS)[number]
 export interface Permiso extends Marcas {
   readonly id: string
   readonly grupoId: string
+  readonly participacionId: string | null
+  readonly revisionDelEvento: number | null
+  readonly responsableGeneral: string | null
+  readonly recorrido: string | null
   readonly estado: Estado
   readonly lugar: string
   /** Donde queda, para llegar: la calle, la localidad y la provincia. Tres
@@ -122,6 +126,15 @@ export interface Firma extends Marcas {
 
 /** Una planificacion, un croquis: lo que se cuelga del permiso sin ser parte de
  *  lo que se firma. Por eso no entra en el PDF ni en el hash. */
+export type CambioDeActa = {
+  readonly incorporaciones?: readonly ParticipanteEmitido[]
+  readonly recorrido?: { anterior: string | null; nuevo: string | null }
+  readonly sede?: {
+    anterior: Pick<Permiso, 'lugar' | 'direccion' | 'localidad' | 'provincia'>
+    nuevo: Pick<Permiso, 'lugar' | 'direccion' | 'localidad' | 'provincia'>
+  }
+}
+
 export interface Adjunto extends Marcas {
   readonly id: string
   readonly permisoId: string

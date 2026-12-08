@@ -10,6 +10,11 @@ export function Mas(props: { grupoId: string }) {
   const actor = useActor()
   const entradas = [
     {
+      texto: 'Eventos',
+      detalle: 'Convocatorias de distrito y diócesis',
+      href: `/grupos/${props.grupoId}/eventos`,
+    },
+    {
       texto: 'Plantel',
       detalle: 'Jefatura y Secretaría del grupo',
       href: `/grupos/${props.grupoId}/plantel`,

@@ -166,7 +166,8 @@ export function contenidoDelPermiso(datos: {
     | 'hasta'
     | 'comoSeViaja'
     | 'responsableId'
-  >
+  > &
+    Partial<Pick<Permiso, 'participacionId' | 'responsableGeneral' | 'recorrido'>>
   unidades: readonly string[]
   participantes: readonly ParticipanteEmitido[]
 }): string {
@@ -185,6 +186,15 @@ export function contenidoDelPermiso(datos: {
     permiso.hasta,
     permiso.comoSeViaja ?? '',
     permiso.responsableId ?? '',
+    ...(permiso.participacionId || permiso.recorrido || permiso.responsableGeneral
+      ? [
+          JSON.stringify([
+            permiso.participacionId ?? null,
+            permiso.responsableGeneral ?? null,
+            permiso.recorrido ?? null,
+          ]),
+        ]
+      : []),
     // Ordenados y no en el orden en que los devolvio la base: dos consultas que
     // traen lo mismo en distinto orden tienen que dar la misma huella.
     [...datos.unidades].sort().join(','),

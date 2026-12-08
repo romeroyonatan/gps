@@ -19,10 +19,11 @@ import {
 import { useMutacion, useTransporte } from './proveedor'
 
 /** Los permisos de un grupo, del mas proximo al mas viejo. */
-export function usePermisos(grupoId: string) {
+export function usePermisos(grupoId: string, habilitada = true) {
   const transporte = useTransporte()
   return useQuery({
-    queryKey: ['permisos', grupoId],
+    queryKey: ['permisos', grupoId, 'actas'],
+    enabled: habilitada,
     queryFn: () => transporte.ejecutar(PermisosDocument, { grupoId }),
   })
 }
@@ -38,10 +39,13 @@ export const useElegirUnidades = () => useMutacion(ElegirUnidadesDocument, PERMI
 export const useAgregarParticipante = () => useMutacion(AgregarParticipanteDocument, PERMISOS)
 export const useQuitarParticipante = () => useMutacion(QuitarParticipanteDocument, PERMISOS)
 export const useEmitirPermiso = () => useMutacion(EmitirPermisoDocument, PERMISOS)
-export const useFirmarEnApp = () => useMutacion(FirmarEnAppDocument, PERMISOS)
-export const useFirmarEnPapel = () => useMutacion(FirmarEnPapelDocument, PERMISOS)
+export const useFirmarEnApp = () =>
+  useMutacion(FirmarEnAppDocument, PERMISOS, ['participacionesDeEvento'])
+export const useFirmarEnPapel = () =>
+  useMutacion(FirmarEnPapelDocument, PERMISOS, ['participacionesDeEvento'])
 export const useQuitarAdjunto = () => useMutacion(QuitarAdjuntoDocument, PERMISOS)
-export const useAnularPermiso = () => useMutacion(AnularPermisoDocument, PERMISOS)
+export const useAnularPermiso = () =>
+  useMutacion(AnularPermisoDocument, PERMISOS, ['participacionesDeEvento'])
 export const useReEmitirPermiso = () => useMutacion(ReEmitirPermisoDocument, PERMISOS)
 
 /** Sube un archivo y lo cuelga del permiso. Los tres pasos juntos: la pantalla

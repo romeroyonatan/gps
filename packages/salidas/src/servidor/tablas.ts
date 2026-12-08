@@ -1,6 +1,6 @@
 import type { TipoDeCargo, TipoDeDocumento } from '@gps/personas/dominio'
 import { integer, primaryKey, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core'
-import type { Estado, Marca, ModoDeFirma } from '../dominio/modelos'
+import type { CambioDeActa, Estado, Marca, ModoDeFirma } from '../dominio/modelos'
 
 // Se esparce en cada tabla en vez de abstraerse: Drizzle necesita las columnas
 // declaradas literalmente para poder inferir los tipos de las filas.
@@ -8,6 +8,36 @@ const marcas = {
   creadoEn: integer('creado_en', { mode: 'timestamp_ms' }).notNull(),
   actualizadoEn: integer('actualizado_en', { mode: 'timestamp_ms' }).notNull(),
 }
+
+export const eventos = sqliteTable('eventos_de_salida', {
+  id: text('id').primaryKey(),
+  distritoId: text('distrito_id'),
+  nombre: text('nombre').notNull(),
+  lugar: text('lugar').notNull(),
+  direccion: text('direccion').notNull(),
+  localidad: text('localidad').notNull(),
+  provincia: text('provincia').notNull(),
+  desde: text('desde').notNull(),
+  hasta: text('hasta').notNull(),
+  telefono: text('telefono').notNull(),
+  responsableGeneral: text('responsable_general').notNull(),
+  recorrido: text('recorrido'),
+  ...marcas,
+})
+
+export const participaciones = sqliteTable(
+  'participaciones_de_evento',
+  {
+    id: text('id').primaryKey(),
+    eventoId: text('evento_id')
+      .notNull()
+      .references(() => eventos.id),
+    grupoId: text('grupo_id').notNull(),
+    retiradoEn: integer('retirado_en', { mode: 'timestamp_ms' }),
+    ...marcas,
+  },
+  (tabla) => [unique().on(tabla.eventoId, tabla.grupoId)],
+)
 
 /** El permiso. `grupo_id`, `pdf_id` y `reemplaza_a` van sin foreign key contra
  *  otros modulos por la misma razon que en pertenencias: sus tablas son
@@ -34,6 +64,10 @@ export const permisos = sqliteTable(
     hashDelPdf: text('hash_del_pdf'),
     hashDelContenido: text('hash_del_contenido'),
     reemplazaA: text('reemplaza_a'),
+    participacionId: text('participacion_id').references(() => participaciones.id),
+    revisionDelEvento: integer('revision_del_evento'),
+    responsableGeneral: text('responsable_general'),
+    recorrido: text('recorrido'),
     ...marcas,
   },
   // Los numeros de expediente no se repiten, y un permiso anulado origina a
@@ -116,6 +150,21 @@ export const firmas = sqliteTable(
     ...marcas,
   },
   (tabla) => [unique().on(tabla.permisoId, tabla.cargo)],
+)
+
+export const actas = sqliteTable(
+  'actas_de_salida',
+  {
+    id: text('id').primaryKey(),
+    recursoId: text('recurso_id').notNull(),
+    ambito: text('ambito').$type<'evento' | 'permiso'>().notNull(),
+    revision: integer('revision').notNull(),
+    personaId: text('persona_id').notNull(),
+    archivoId: text('archivo_id').notNull(),
+    cambio: text('cambio', { mode: 'json' }).$type<CambioDeActa>().notNull(),
+    creadoEn: integer('creado_en', { mode: 'timestamp_ms' }).notNull(),
+  },
+  (tabla) => [unique().on(tabla.ambito, tabla.recursoId, tabla.revision)],
 )
 
 /** Las planificaciones y demas. No entran en el PDF ni en el hash: se pueden

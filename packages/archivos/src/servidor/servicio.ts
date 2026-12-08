@@ -36,7 +36,11 @@ const VENCIMIENTO_MS = 15 * 60 * 1000
  *  bytes. Recibe el alcance del pedido -null si no hay sesion- porque la
  *  descarga tiene que filtrar igual que la consulta GraphQL: una URL no
  *  esquiva el filtro del dueño. */
-export type Autorizador = (recursoId: string, alcance: Alcance | null) => Promise<boolean>
+export type Autorizador = (
+  recursoId: string,
+  alcance: Alcance | null,
+  archivoId: string,
+) => Promise<boolean>
 
 /** Lo que este modulo hace, que es mas que lo que publica: ver Archivos en
  *  /dominio/publico.ts. `extends` es lo que hace que la implementacion no pueda
@@ -250,7 +254,7 @@ export function crearServicioDeArchivos(
       }
       const autorizador = autorizadores[fila.modulo]
       if (!autorizador) throw new SinAutorizador(fila.modulo)
-      if (!(await autorizador(fila.recursoId, alcance))) {
+      if (!(await autorizador(fila.recursoId, alcance, fila.id))) {
         throw new SubidaNoAutorizada('No estas autorizado a ver este archivo.')
       }
       return {

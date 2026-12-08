@@ -12,7 +12,7 @@ import {
   sePuedeEditar,
   validarDatos,
 } from '../dominio/permisos'
-import { participantes, permisos, unidadesDelPermiso } from './tablas'
+import { eventos, participaciones, participantes, permisos, unidadesDelPermiso } from './tablas'
 
 /** Los datos del permiso no pasan las reglas de /dominio. Lleva los problemas
  *  adentro para que el formulario los marque campo por campo, igual que
@@ -39,6 +39,7 @@ export interface DatosDelPermiso {
   readonly desde: string
   readonly hasta: string
   readonly comoSeViaja?: string | null
+  readonly recorrido?: string | null
 }
 
 export function crearOperacionesDeBorrador(core: Core, personas: Personas, estructura: Estructura) {
@@ -113,11 +114,41 @@ export function crearOperacionesDeBorrador(core: Core, personas: Personas, estru
     unidadesElegidas,
     quienesPuedenIr,
 
-    async crearPermiso(actor: Actor, grupoId: string, datos: DatosDelPermiso): Promise<Permiso> {
+    async crearPermiso(
+      actor: Actor,
+      grupoId: string,
+      entrada: DatosDelPermiso | { participacionId: string; comoSeViaja?: string | null },
+    ): Promise<Permiso> {
       // Primero el grupo: sin el no tiene sentido validar lo demas. Que exista
       // y este abierto lo dice estructura, no una foreign key.
-      if (!(await estructura.obtenerGrupo(grupoId))) {
-        throw new PermisoNoEditable('El grupo no existe o esta cerrado.')
+      const grupo = await estructura.obtenerGrupo(grupoId)
+      if (!grupo) throw new PermisoNoEditable('El grupo no existe o esta cerrado.')
+      const participacionId = 'participacionId' in entrada ? entrada.participacionId : null
+      let responsableGeneral: string | null = null
+      let datos: DatosDelPermiso
+      if ('participacionId' in entrada) {
+        const vinculo = core.bd
+          .select({ evento: eventos, aviso: participaciones })
+          .from(participaciones)
+          .innerJoin(eventos, eq(eventos.id, participaciones.eventoId))
+          .where(
+            and(
+              eq(participaciones.id, entrada.participacionId),
+              eq(participaciones.grupoId, grupoId),
+            ),
+          )
+          .get()
+        if (
+          !vinculo ||
+          vinculo.aviso.retiradoEn !== null ||
+          (vinculo.evento.distritoId !== null && vinculo.evento.distritoId !== grupo.distritoId)
+        ) {
+          throw new PermisoNoEditable('No hay un aviso vigente para ese evento y grupo.')
+        }
+        datos = { ...vinculo.evento, comoSeViaja: entrada.comoSeViaja ?? null }
+        responsableGeneral = vinculo.evento.responsableGeneral
+      } else {
+        datos = entrada
       }
       const problemas = validarDatos(datos)
       if (problemas.length > 0) throw new PermisoInvalido(problemas)
@@ -126,6 +157,10 @@ export function crearOperacionesDeBorrador(core: Core, personas: Personas, estru
       const permiso: Permiso = {
         id: core.nuevoId('permiso'),
         grupoId,
+        participacionId,
+        revisionDelEvento: null,
+        responsableGeneral,
+        recorrido: datos.recorrido?.trim() || null,
         estado: 'borrador',
         lugar: datos.lugar.trim(),
         direccion: datos.direccion.trim(),
@@ -146,6 +181,18 @@ export function crearOperacionesDeBorrador(core: Core, personas: Personas, estru
         actualizadoEn: ahora,
       }
       core.bd.transaction((tx) => {
+        if (
+          participacionId !== null &&
+          tx
+            .select({ id: permisos.id })
+            .from(permisos)
+            .where(eq(permisos.participacionId, participacionId))
+            .get()
+        ) {
+          throw new PermisoNoEditable(
+            'La participación ya tiene un permiso. Consultalo o prepará un reemplazo.',
+          )
+        }
         tx.insert(permisos).values(permiso).run()
         core.auditoria.registrar(
           {

@@ -233,6 +233,10 @@ export async function armarPdf(datos: {
     ['Salida', enDiaMesAnio(permiso.desde)],
     ['Regreso', enDiaMesAnio(permiso.hasta)],
     ['Medio de transporte', permiso.comoSeViaja ?? '—'],
+    ...(permiso.responsableGeneral
+      ? [['Responsable del evento', permiso.responsableGeneral] as const]
+      : []),
+    ...(permiso.recorrido ? [['Recorrido', permiso.recorrido] as const] : []),
   ] as const) {
     texto(pagina, etiqueta, MARGEN, y, normal, 9.5, GRIS)
     texto(pagina, recortar(valor, CONTENIDO - 150, negrita, 9.5), MARGEN + 150, y, negrita, 9.5)
@@ -280,7 +284,15 @@ export async function armarPdf(datos: {
   if (datos.responsable) {
     const alto = 46
     pagina.drawRectangle({ x: MARGEN, y: y - alto, width: CONTENIDO, height: alto, color: BANDA })
-    texto(pagina, 'Responsable de la actividad', MARGEN + 14, y - 16, normal, 9, GRIS)
+    texto(
+      pagina,
+      permiso.responsableGeneral ? 'Responsable de la delegación' : 'Responsable de la actividad',
+      MARGEN + 14,
+      y - 16,
+      normal,
+      9,
+      GRIS,
+    )
     for (const [indice, [etiqueta, valor]] of (
       [
         ['A cargo', `${datos.responsable.apellidos}, ${datos.responsable.nombres}`],

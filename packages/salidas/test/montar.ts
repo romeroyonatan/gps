@@ -108,9 +108,16 @@ export function mundoPorDefecto(): Mundo {
   }
 }
 
-export function montar(opciones: { reloj?: Reloj; mundo?: Mundo } = {}) {
+export function montar(
+  opciones: {
+    reloj?: Reloj
+    mundo?: Mundo
+    base?: Database
+    migracionesDeSalidas?: typeof migraciones
+  } = {},
+) {
   const mundo = opciones.mundo ?? mundoPorDefecto()
-  const base = new Database(':memory:')
+  const base = opciones.base ?? new Database(':memory:')
   const bd: Bd = drizzle(base)
   const guardados = new Map<string, Uint8Array>()
   const eventos: DatosDeAuditoria[] = []
@@ -177,7 +184,7 @@ export function montar(opciones: { reloj?: Reloj; mundo?: Mundo } = {}) {
   // el PDF emitido quede guardado y se pueda volver a leer.
   aplicarMigraciones(core, [
     modulo('archivos', moduloDeArchivos.migraciones ?? []),
-    modulo('salidas', migraciones),
+    modulo('salidas', opciones.migracionesDeSalidas ?? migraciones),
   ])
 
   // Lo que hace la raiz de composicion: sin esto, descargar un escaneo falla
@@ -214,7 +221,7 @@ export function montar(opciones: { reloj?: Reloj; mundo?: Mundo } = {}) {
   }
 
   const servicio: ServicioDeSalidas = crearServicioDeSalidas(core, personas, estructura, archivos)
-  return { servicio, archivos, core, bd, mundo, guardados, eventos }
+  return { servicio, archivos, core, base, bd, mundo, guardados, eventos }
 }
 
 /** Un permiso con las dos unidades, un dirigente y un chico: el caso normal. */

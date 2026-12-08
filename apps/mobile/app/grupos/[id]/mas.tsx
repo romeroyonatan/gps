@@ -10,6 +10,11 @@ export default function Pantalla() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const actor = useActor()
   const entradas = [
+    {
+      texto: 'Eventos',
+      detalle: 'Convocatorias de distrito y diócesis',
+      href: `/grupos/${id}/eventos`,
+    },
     { texto: 'Plantel', detalle: 'Jefatura y Secretaría del grupo', href: `/grupos/${id}/plantel` },
     ...(actor && puedeAuditarGrupo(actor, id)
       ? [

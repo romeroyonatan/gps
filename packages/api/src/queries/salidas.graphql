@@ -1,6 +1,24 @@
 # packages/api/src/queries/salidas.graphql
 fragment DatosDelPermiso on Permiso {
   id
+  participacionId
+  responsableGeneral
+  recorrido
+  datosVigentes {
+    lugar
+    direccion
+    localidad
+    provincia
+    recorrido
+    actas {
+      ...DatosDelActa
+    }
+  }
+  nominaVigente {
+    personaId
+    nombres
+    apellidos
+  }
   estado
   lugar
   direccion
@@ -61,6 +79,7 @@ mutation CrearPermiso(
   $desde: String!
   $hasta: String!
   $comoSeViaja: String
+  $recorrido: String
 ) {
   crearPermiso(
     grupoId: $grupoId
@@ -72,6 +91,7 @@ mutation CrearPermiso(
     desde: $desde
     hasta: $hasta
     comoSeViaja: $comoSeViaja
+    recorrido: $recorrido
   ) {
     ...DatosDelPermiso
   }

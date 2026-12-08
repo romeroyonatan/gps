@@ -51,6 +51,9 @@ import { PadDeFirma } from './PadDeFirma'
 
 type Permiso = PermisosQuery['permisos'][number]
 type Firma = Permiso['firmas'][number]
+
+import { Actas } from './Actas'
+
 type Persona = NonNullable<ReturnType<typeof usePersonasDelGrupo>['data']>['personas'][number]
 
 /** Cómo está el permiso, contado como lo cuenta quien mira: lo que le importa
@@ -527,6 +530,55 @@ function Detalle(props: {
         </p>
       )}
 
+      {permiso.responsableGeneral && (
+        <p className="text-sm">Responsable del evento: {permiso.responsableGeneral}</p>
+      )}
+      {permiso.estado !== 'borrador' && (
+        <section className="mt-4 space-y-2">
+          <h3 className="font-semibold">Datos vigentes</h3>
+          <p>
+            {permiso.datosVigentes.lugar} · {permiso.datosVigentes.direccion},{' '}
+            {permiso.datosVigentes.localidad}, {permiso.datosVigentes.provincia}
+          </p>
+          {permiso.datosVigentes.recorrido && <p>Recorrido: {permiso.datosVigentes.recorrido}</p>}
+          <details>
+            <summary>Nómina vigente ({permiso.nominaVigente.length})</summary>
+            <ul>
+              {permiso.nominaVigente.map((p) => (
+                <li key={p.personaId}>
+                  {p.apellidos}, {p.nombres}
+                </li>
+              ))}
+            </ul>
+          </details>
+          <details>
+            <summary>Nómina original ({permiso.emitidos.length})</summary>
+            <ul>
+              {permiso.emitidos.map((p) => (
+                <li key={p.personaId}>
+                  {p.apellidos}, {p.nombres}
+                </li>
+              ))}
+            </ul>
+          </details>
+          <Actas
+            actas={permiso.datosVigentes.actas}
+            {...(props.administra && permiso.estado === 'firmado'
+              ? {
+                  edicion: {
+                    ambito: 'permiso',
+                    recursoId: permiso.id,
+                    grupoId: props.grupoId,
+                    unidadIds: permiso.unidadIds,
+                    presentes: permiso.nominaVigente.map((p) => p.personaId),
+                    recorrido: permiso.datosVigentes.recorrido ?? null,
+                    ...(!permiso.participacionId ? { sede: permiso.datosVigentes } : {}),
+                  },
+                }
+              : {})}
+          />
+        </section>
+      )}
       {(permiso.estado === 'emitido' || permiso.estado === 'firmado') && (
         <Firmas
           permiso={permiso}

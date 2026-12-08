@@ -1,0 +1,1 @@
+ALTER TABLE `permisos` ADD `revision_del_evento` integer;

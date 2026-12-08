@@ -6,7 +6,15 @@ import { type FirmanteRequerido, firmantesRequeridos } from './firmas'
  *  comisionado entran porque son firmantes y necesitan leer lo que firman. */
 export const accesoAlModulo: AccesoAlModulo = {
   porDefecto: 'denegado',
-  permitidos: ['jefeDeGrupo', 'secretariaDeGrupo', 'directorDeGrupo', 'comisionadoDeDistrito'],
+  permitidos: [
+    'jefeDeGrupo',
+    'secretariaDeGrupo',
+    'directorDeGrupo',
+    'comisionadoDeDistrito',
+    'autoridadDeDistrito',
+    'jefeScoutDiocesano',
+    'administracionDiocesana',
+  ],
 }
 
 /** Ver y descargar: alcanza con tener el grupo del permiso a la vista. Es lo
@@ -22,6 +30,12 @@ export function puedeAdministrarPermisosDelGrupo(actor: Actor, grupoId: string):
   return (
     actor.estaElevado || tieneRol(actor, ['jefeDeGrupo', 'secretariaDeGrupo'], 'grupo', grupoId)
   )
+}
+
+export function puedeOrganizar(actor: Actor, distritoId: string | null): boolean {
+  return distritoId === null
+    ? tieneRol(actor, ['jefeScoutDiocesano', 'administracionDiocesana'], 'diocesis', null)
+    : tieneRol(actor, ['comisionadoDeDistrito', 'autoridadDeDistrito'], 'distrito', distritoId)
 }
 
 const ROL_DEL_CARGO: Record<FirmanteRequerido['cargo'], Rol | undefined> = {

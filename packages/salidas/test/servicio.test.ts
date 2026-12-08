@@ -332,7 +332,7 @@ describe('firmas', () => {
   test('un cargo que no firma permisos se rechaza', async () => {
     const { servicio, permisoId } = await emitido()
     expect(
-      servicio.firmarEnApp(alcanceDelFirmante('capellan'), permisoId, 'capellan', trazos),
+      servicio.firmarEnApp(alcanceDelFirmante('jefeDeGrupo'), permisoId, 'capellan', trazos),
     ).rejects.toThrow(FirmaInvalida)
   })
 

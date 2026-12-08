@@ -22,6 +22,7 @@ export function NuevaSalida(props: { grupoId: string }) {
     desde: hoy,
     hasta: hoy,
     comoSeViaja: '',
+    recorrido: '',
   })
   const crear = useCrearPermiso()
   const actor = useActor()
@@ -132,6 +133,14 @@ export function NuevaSalida(props: { grupoId: string }) {
             value={datos.comoSeViaja}
             onChange={(evento) => setDatos({ ...datos, comoSeViaja: evento.target.value })}
             placeholder="Opcional"
+            className={`${CAMPO} h-13`}
+          />
+        </Campo>
+
+        <Campo etiqueta="Recorrido (opcional)">
+          <input
+            value={datos.recorrido}
+            onChange={(e) => setDatos({ ...datos, recorrido: e.target.value })}
             className={`${CAMPO} h-13`}
           />
         </Campo>

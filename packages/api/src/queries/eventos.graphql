@@ -1,0 +1,92 @@
+fragment DatosDelActa on ActaDeSalida {
+  id
+  revision
+  ambito
+  fecha
+  url
+}
+
+mutation EmitirActa(
+  $ambito: AmbitoDeActa!
+  $recursoId: ID!
+  $sede: SedeDeSalidaInput
+  $recorrido: String
+  $personaIds: [ID!]
+) {
+  emitirActa(
+    ambito: $ambito
+    recursoId: $recursoId
+    sede: $sede
+    recorrido: $recorrido
+    personaIds: $personaIds
+  ) {
+    ...DatosDelActa
+  }
+}
+
+query EventosCompartidos {
+  eventosCompartidos {
+    id
+    distritoId
+    nombre
+    lugar
+    direccion
+    localidad
+    provincia
+    telefono
+    responsableGeneral
+    desde
+    hasta
+    recorrido
+    actas {
+      ...DatosDelActa
+    }
+  }
+}
+
+query ParticipacionesDeEvento($eventoId: ID!, $grupoId: ID) {
+  participacionesDeEvento(eventoId: $eventoId, grupoId: $grupoId) {
+    id
+    grupoId
+    va
+    permisoFirmado
+  }
+}
+
+mutation CrearEvento(
+  $distritoId: ID
+  $nombre: String!
+  $sede: SedeDeSalidaInput!
+  $telefono: String!
+  $responsableGeneral: String!
+  $desde: String!
+  $hasta: String!
+  $recorrido: String
+) {
+  crearEvento(
+    distritoId: $distritoId
+    nombre: $nombre
+    sede: $sede
+    telefono: $telefono
+    responsableGeneral: $responsableGeneral
+    desde: $desde
+    hasta: $hasta
+    recorrido: $recorrido
+  ) {
+    id
+  }
+}
+
+mutation RegistrarAviso($eventoId: ID!, $grupoId: ID!, $va: Boolean!) {
+  registrarAviso(eventoId: $eventoId, grupoId: $grupoId, va: $va)
+}
+
+mutation CrearPermisoDeEvento($grupoId: ID!, $participacionId: ID!, $comoSeViaja: String) {
+  crearPermisoDeEvento(
+    grupoId: $grupoId
+    participacionId: $participacionId
+    comoSeViaja: $comoSeViaja
+  ) {
+    id
+  }
+}

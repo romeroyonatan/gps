@@ -1,7 +1,9 @@
 import type { Archivos } from '@gps/archivos/dominio'
 import type { Actor, Alcance, Core } from '@gps/core'
+import { tieneRol } from '@gps/core/roles'
 import type { Estructura } from '@gps/estructura/dominio'
 import type { Personas, TipoDeCargo } from '@gps/personas/dominio'
+import { eq } from 'drizzle-orm'
 import { firmantesRequeridos } from '../dominio/firmas'
 import type {
   Adjunto,
@@ -17,11 +19,20 @@ import {
   puedeVerPermisoDelGrupo,
 } from '../dominio/politicas'
 import type { Trazos } from '../dominio/trazos'
+import {
+  aplicarActas,
+  crearOperacionesDeActas,
+  eventoDeParticipacion,
+  listarActas,
+  nominaVigente,
+} from './actas'
 import { crearOperacionesDeBorrador, type DatosDelPermiso } from './borradores'
 import { crearConsultasDeSalidas } from './consultas'
 import { crearOperacionesDeEmision } from './emision'
+import { crearOperacionesDeEventos } from './eventos'
 import { crearOperacionesDeFirma, type EstadoDeFirma } from './firmas'
 import { armarPdfDelPermiso } from './pdf-del-permiso'
+import { actas } from './tablas'
 
 /** El permiso no es del alcance de quien pide -o no existe, que se responde
  *  igual: un permiso ajeno no se distingue de uno inexistente-. */
@@ -35,8 +46,24 @@ export class PermisoFueraDeAlcance extends Error {
 export { PermisoInvalido, PermisoNoEditable } from './borradores'
 export { FirmaInvalida } from './firmas'
 
-export interface ServicioDeSalidas {
+export interface ServicioDeSalidas
+  extends ReturnType<typeof crearOperacionesDeEventos>,
+    ReturnType<typeof crearOperacionesDeActas> {
+  listarNominaVigente(alcance: Alcance, permisoId: string): Promise<readonly ParticipanteEmitido[]>
+  datosVigentes(
+    alcance: Alcance,
+    permisoId: string,
+  ): Promise<{
+    permiso: Permiso
+    historial: ReturnType<typeof listarActas>
+  }>
   crearPermiso(alcance: Alcance, grupoId: string, datos: DatosDelPermiso): Promise<Permiso>
+  crearPermisoDeEvento(
+    alcance: Alcance,
+    grupoId: string,
+    participacionId: string,
+    comoSeViaja?: string | null,
+  ): Promise<Permiso>
   elegirUnidades(alcance: Alcance, permisoId: string, unidadIds: readonly string[]): Promise<void>
   /** Sin alcance: es un campo del Permiso que ya se autorizo al leerlo. */
   unidadesElegidas(permisoId: string): readonly string[]
@@ -87,7 +114,11 @@ export interface ServicioDeSalidas {
   /** Si este pedido puede ver los archivos de ese permiso. Lo llama `archivos`
    *  antes de entregar bytes: este modulo es el dueño y por eso decide. Es lo
    *  que hace que una URL de descarga no esquive el filtro de Salidas. */
-  puedeVerArchivosDe(permisoId: string, alcance: Alcance | null): Promise<boolean>
+  puedeVerArchivosDe(
+    recursoId: string,
+    alcance: Alcance | null,
+    archivoId?: string,
+  ): Promise<boolean>
 }
 
 /** Compone las operaciones y consultas del modulo. Las dependencias llegan ya
@@ -119,8 +150,26 @@ export function crearServicioDeSalidas(
     }
   }
 
+  async function puedeLeer(alcance: Alcance, grupoId: string): Promise<boolean> {
+    if (!puedeVerPermisoDelGrupo(alcance, grupoId)) return false
+    if (
+      alcance.esAdministrador ||
+      tieneRol(
+        alcance.actor,
+        ['jefeDeGrupo', 'secretariaDeGrupo', 'directorDeGrupo'],
+        'grupo',
+        grupoId,
+      )
+    )
+      return true
+    const grupo = await estructura.obtenerGrupo(grupoId)
+    return (
+      !!grupo && tieneRol(alcance.actor, ['comisionadoDeDistrito'], 'distrito', grupo.distritoId)
+    )
+  }
+
   async function exigirVer(alcance: Alcance, permisoId: string): Promise<void> {
-    if (!puedeVerPermisoDelGrupo(alcance, await grupoDe(permisoId))) {
+    if (!(await puedeLeer(alcance, await grupoDe(permisoId)))) {
       throw new PermisoFueraDeAlcance()
     }
   }
@@ -141,12 +190,39 @@ export function crearServicioDeSalidas(
       return operacion(permisoId, ...args)
     }
 
+  const operacionesDeEventos = crearOperacionesDeEventos(core, estructura)
   return {
+    ...operacionesDeEventos,
+    ...crearOperacionesDeActas(core, estructura, personas, archivos, borradores),
+    listarNominaVigente: leyendo(async (id) => nominaVigente(core, id)),
+    datosVigentes: leyendo(async (id) => {
+      const permiso = borradores.permisoDe(id)
+      const comun = permiso.participacionId
+        ? eventoDeParticipacion(core, permiso.participacionId)
+        : null
+      const propias = listarActas(core, 'permiso', id)
+      const vigentes = aplicarActas(
+        permiso,
+        (comun?.historial ?? []).filter((acta) => acta.revision > (permiso.revisionDelEvento ?? 0)),
+      )
+      return {
+        permiso: aplicarActas(vigentes, propias),
+        historial: [...(comun?.historial ?? []), ...propias],
+      }
+    }),
     async crearPermiso(alcance, grupoId, datos) {
       if (!puedeAdministrarPermisosDelGrupo(alcance.actor, grupoId)) {
         throw new PermisoFueraDeAlcance()
       }
       return borradores.crearPermiso(alcance.actor, grupoId, datos)
+    },
+    async crearPermisoDeEvento(alcance, grupoId, participacionId, comoSeViaja) {
+      if (!puedeAdministrarPermisosDelGrupo(alcance.actor, grupoId))
+        throw new PermisoFueraDeAlcance()
+      return borradores.crearPermiso(alcance.actor, grupoId, {
+        participacionId,
+        comoSeViaja: comoSeViaja ?? null,
+      })
     },
     elegirUnidades: administrando(borradores.elegirUnidades),
     unidadesElegidas: borradores.unidadesElegidas,
@@ -179,12 +255,12 @@ export function crearServicioDeSalidas(
     },
 
     async listarPermisos(alcance, grupoId) {
-      if (!puedeVerPermisoDelGrupo(alcance, grupoId)) return []
+      if (!(await puedeLeer(alcance, grupoId))) return []
       return consultas.listarPermisos(grupoId)
     },
     async obtenerPermiso(alcance, permisoId) {
       const permiso = await consultas.obtenerPermiso(permisoId)
-      return permiso && puedeVerPermisoDelGrupo(alcance, permiso.grupoId) ? permiso : null
+      return permiso && (await puedeLeer(alcance, permiso.grupoId)) ? permiso : null
     },
     listarParticipantes: leyendo(consultas.listarParticipantes),
     listarParticipantesEmitidos: leyendo(consultas.listarParticipantesEmitidos),
@@ -194,10 +270,21 @@ export function crearServicioDeSalidas(
       armarPdfDelPermiso(core, estructura, archivos, borradores, firmas, consultas, permisoId),
     ),
 
-    async puedeVerArchivosDe(permisoId, alcance) {
+    async puedeVerArchivosDe(recursoId, alcance, archivoId) {
       if (!alcance) return false
-      const permiso = await consultas.obtenerPermiso(permisoId)
-      return permiso !== null && puedeVerPermisoDelGrupo(alcance, permiso.grupoId)
+      const acta = core.bd.select().from(actas).where(eq(actas.id, recursoId)).get()
+      if (acta && acta.archivoId !== archivoId) return false
+      if (acta?.ambito === 'evento') {
+        if (
+          (await operacionesDeEventos.listarEventos(alcance)).some(
+            ({ id }) => id === acta.recursoId,
+          )
+        )
+          return true
+        return operacionesDeEventos.puedeLeerEventoDesdePermiso(alcance, acta.recursoId, puedeLeer)
+      }
+      const permiso = await consultas.obtenerPermiso(acta?.recursoId ?? recursoId)
+      return permiso !== null && puedeLeer(alcance, permiso.grupoId)
     },
   }
 }

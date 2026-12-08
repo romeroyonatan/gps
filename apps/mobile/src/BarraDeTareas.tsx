@@ -20,7 +20,11 @@ const TAREAS = [
 ] as const
 
 /** Más sigue encendida adentro de lo que agrupa: Plantel y Auditoría. */
-const debajoDeMas = (id: string) => [`/grupos/${id}/plantel`, `/grupos/${id}/auditoria`]
+const debajoDeMas = (id: string) => [
+  `/grupos/${id}/plantel`,
+  `/grupos/${id}/auditoria`,
+  `/grupos/${id}/eventos`,
+]
 
 /** El menú de abajo: ahí llega el pulgar. Sólo aparece cuando el rol activo
  *  manda sobre un grupo —el resto de los roles no tiene estas cinco tareas—,
