@@ -2,29 +2,30 @@
 
 Ver proposal.md — Why. Lo que condiciona el diseño:
 
-- `estructura` tiene `Grupo > Unidad`, con `RAMAS` declarando el tipo de unidad de cada rama
-  (`unidad: 'Manada'`). No conoce a `personas`; `personas` sí depende de él.
-- `personas` guarda la pertenencia con su unidad, y con `pase-de-unidad` cada cambio deja un
-  tramo cerrado: la historia de unidades ya existe ahí, con fecha exacta.
-- El bus de eventos de `Core` es en proceso y sincrónico, y ya hay un precedente con esta
-  forma: `afiliacion` publica `AfiliacionDeclarada` después del commit y `tesoreria`
-  reacciona sin bloquear la declaración (`declaraciones.ts:139`).
-- La ficha de persona existe (`/grupos/:id/personas/:personaId`), con secciones de datos,
-  pertenencia y cargos, y ya abre pantallas propias para editar y para el cambio de rama.
+- `estructura` tiene `Grupo > Unidad`, con `RAMAS` declarando el tipo de unidad de cada rama.
+  Con `administrar-estructura`, las unidades se cierran, se reabren y se renombran, guardan sus
+  períodos, y el nombre de una cerrada queda reservado. La política de unidades para jefatura
+  y Secretaría ya está escrita en `estructura`.
+- `personas` guarda la historia de unidades con fecha exacta, y con los cambios anteriores
+  publica `PertenenciasTerminadas` cuando una pertenencia termina por baja, cierre o pase entre
+  grupos.
+- Con `ficha-de-persona`, la historia de la persona vive en
+  `/grupos/:id/personas/:personaId/historia`.
+- El bus de `Core` es en proceso, y una reacción fallida va al log sin deshacer lo anterior.
 
 ## Goals / Non-Goals
 
 **Goals:**
-- Poder reconstruir la historia de un chico que está hace años en el grupo, con los datos
+- Reconstruir la historia de un chico que está hace años en el grupo, con los datos
   incompletos que hay.
 - Que la promesa tomada una vez no se pueda volver a tomar, ni siquiera en otro grupo.
+- Que el catálogo lo mantenga la asociación, sin depender de un cambio de código.
 
 **Non-Goals:**
-- Carga en lote de hitos (la ceremonia de promesas). Llega después.
+- Carga en lote de progresiones (la ceremonia de promesas).
 - Que los dirigentes de la rama carguen la progresión de su unidad: por ahora, jefatura y
   Secretaría.
-- Catálogos completos de Castores, Raiders, Rovers y Adultos, y catálogo de insignias: se
-  cargan cuando lleguen los reglamentos.
+- Calcular cuál es la próxima progresión de alguien, o exigir un orden.
 - Validar la trayectoria contra el padrón, o deducir una de la otra.
 
 ## Decisions
@@ -32,71 +33,69 @@ Ver proposal.md — Why. Lo que condiciona el diseño:
 **Las subunidades van en `estructura`, no en `trayectoria`.** El tipo está reglamentado
 —Seisena, Patrulla, Equipo—, así que es estructura de la asociación y no un dato del legajo.
 `RAMAS` suma `subunidad: string | null`, junto a `unidad`, y Castores queda en `null` hasta
-que se confirme. La alternativa era un catálogo propio en `trayectoria`, que partía un mismo
-concepto en dos módulos.
-
+que se confirme. Siguen las reglas de las unidades: períodos de apertura, nombre reservado
+entre abiertas y cerradas de la misma unidad, y reabrir en vez de crear de nuevo.
 `estructura` sigue sin conocer a las personas: sabe que la Patrulla Jaguar existe, y quién
 está adentro lo sabe `trayectoria`.
 
-**La política de subunidades se escribe en `estructura/dominio/politicas.ts`.** No puede
-importar `puedeAdministrarPlantelDeGrupo` de `personas`: `personas` ya depende de
-`estructura` y sería un ciclo entre paquetes. Es la misma línea sobre `tieneRol` de
-`@gps/core/roles`, escrita dos veces, cada una en su módulo dueño. Duplicar una línea es
-más barato que invertir la dependencia.
+**El catálogo es una tabla, no código.** `progresiones` guarda el nombre vigente, si pide
+detalle y si está activa; `ramas_de_progresion` guarda sus ramas. Una progresión compartida
+entre ramas, como la promesa scout, es una sola fila con varias ramas, así que la unicidad por
+persona sale sola. Lo administra Administración diocesana con una política en
+`trayectoria/dominio/politicas.ts`, la misma regla que `puedeAdministrarEstructura`. El
+catálogo nace vacío: no hay un reglamento único escrito para sembrar, y lo carga
+Administración. El demo siembra uno de ejemplo. Alternativa descartada: el catálogo en el
+código, que pone a cada cambio de reglamento detrás de un deploy.
 
-**Las fechas parciales son texto `aaaa`, `aaaa-mm` o `aaaa-mm-dd`.** Siguen ordenando
-lexicográfica igual que cronológicamente para el mismo prefijo, así que la línea de tiempo
-ordena sin parsear nada. La validación y la comparación son funciones puras en
-`trayectoria/dominio/fechas.ts`; no van a `@gps/core/fechas` porque hoy tienen un solo
-consumidor. `esFechaDeCalendario` de core sigue siendo la exacta, para lo operativo.
+**Hitos e insignias son un solo catálogo.** Lo que los distinguía —una vez en la vida, o
+muchas con nombre libre— queda dicho por la regla de unicidad y por el detalle: la promesa no
+pide detalle y es única, la especialidad pide detalle y es única por detalle. Un tipo aparte
+sólo sumaría una columna que la pantalla no necesita para decidir nada.
 
-**La trayectoria no valida contra el padrón.** Ni solapamientos, ni que la unidad del tramo
-sea la de la pertenencia, ni que el hito corresponda a la rama en que la persona estaba. Lo
-que se carga es memoria de los libros. La pantalla puede mostrar una diferencia con un
-`Aviso`; el servidor no rechaza.
+**Cada carga guarda el nombre que tenía la progresión.** `progresiones_de_persona` guarda la
+progresión, el detalle tal como se escribió, el detalle normalizado —minúsculas, espacios
+recortados y colapsados—, la fecha parcial, el nombre de la progresión al cargar y `anulada_en`.
+El `UNIQUE (persona, progresion, detalle_normalizado) WHERE anulada_en IS NULL` es la regla de
+no repetir, con `''` como detalle de las que no lo piden. Renombrar la progresión no toca lo
+cargado. La normalización es una función pura en `trayectoria/dominio`, para que la pantalla
+avise antes de mandar.
 
-**Un hito se toma una vez en la vida, y eso es un `UNIQUE (persona, hito)`.** El catálogo
-dice en qué ramas se puede tomar cada uno: `promesa-scout` en Scouts, Raiders, Rovers y
-Adultos; `promesa-lobato` sólo en Lobatos. Así la regla que pediste —el scout no vuelve a
-tomar la promesa como raider, salvo que nunca la haya tomado— sale del modelo y no de un
-caso especial. El catálogo guarda además la rama en que se tomó, que es dato histórico y no
-clave.
+**Corregir y anular, nunca borrar.** Corregir cambia la fecha o el detalle y guarda el anterior
+en la auditoría. Anular marca `anulada_en`, deja la fila y libera la regla de no repetir. Los
+tramos funcionan igual.
 
-**La patrulla la cierra un evento, no una consulta derivada.** `personas` publica
-`PasesRegistrados` después del commit, con las personas y la fecha, y `trayectoria` cierra
-sus tramos abiertos con la víspera. Derivar la vigencia —"vale sólo si la subunidad es de la
-unidad actual"— evitaba la escritura, pero dejaba tramos abiertos para siempre en la base y
-una regla implícita en cada consulta. Si el handler falla, el pase ya está guardado y la
-falla va al log, igual que en tesorería; el tramo abierto en una unidad que ya no es la suya
-se ve en la pantalla y se corrige a mano.
+**Las fechas parciales son texto `aaaa`, `aaaa-mm` o `aaaa-mm-dd`.** Ordenan igual como texto
+que en el tiempo, así que la línea de tiempo ordena sin parsear nada. La validación y la
+comparación son funciones puras en `trayectoria/dominio/fechas.ts`. No van a
+`@gps/core/fechas` porque hoy tienen un solo consumidor.
 
-**Una pantalla de trayectoria, no todo en la ficha.** La ficha suma dos `Seccion` con su
-contador —la unidad y patrulla de hoy, y el último hito con cuántas insignias— que entran a
-`/grupos/:id/personas/:personaId/trayectoria`. Ahí va la línea de tiempo completa, de lo más
-nuevo a lo más viejo, mezclando tramos, hitos, insignias y las pertenencias de `personas`,
-cada uno marcado con lo que es. Meter todo en la ficha la volvía larguísima a 375px y
-empujaba los cargos abajo de veinte filas de historia.
+**Los tramos se cierran por eventos.** `personas` publica `CambioDeUnidad { personaIds, fecha }`
+después del commit de la ceremonia de pases, el pase dentro de la rama, el cambio de unidad de
+un dirigente y el cambio de categoría. `trayectoria` escucha ese y `PertenenciasTerminadas`, y
+cierra los tramos abiertos con la víspera. Alternativa descartada: derivar la vigencia en cada
+consulta —«vale sólo si la unidad es la actual»—, que deja tramos abiertos para siempre en la
+base y una regla implícita en cada lectura.
 
-**Una pantalla de unidad, `/grupos/:id/unidades/:unidadId`**, con las patrullas y quién está
-en cada una, a la que se entra desde una sección nueva en la pantalla del grupo. Repartir
-chicos en patrullas es un acto de lote, y de a uno desde cada ficha sería inusable. Es
-además donde van a caer abrir y cerrar unidades, que hoy existen sólo en el servicio.
+**La trayectoria se suma a la historia de la persona.** La línea de tiempo de
+`/historia` mezcla pertenencias, cargos y equipos de `personas` con los tramos y las
+progresiones de `trayectoria`, cada uno marcado con lo que es, de lo más nuevo a lo más viejo.
+La ficha suma una `Seccion` con la última progresión y cuántas tiene. Las patrullas se arman en
+la pantalla de unidades de `administrar-estructura`, porque repartir chicos es un acto de lote.
+El catálogo tiene su pantalla para Administración, junto a la administración de la estructura.
 
 ## Risks / Trade-offs
 
 - [Dos historias de unidades: la de las pertenencias, exacta, y la de los tramos, cargada a
-  mano] → la línea de tiempo las muestra juntas y marca el origen de cada una. No se
-  fusionan ni se deducen.
-- [El handler del pase falla y queda una patrulla abierta en otra unidad] → la pantalla lo
-  muestra con un `Aviso` y se cierra a mano. Mismo proceso y misma base, así que es raro.
-- [Catálogos incompletos] → los hitos que faltan no se pueden cargar todavía. Se declara el
-  hueco en el catálogo en vez de aceptar texto libre, que sería imposible de consolidar
-  después.
-- [Nombre libre en las insignias] → van a convivir "Primeros auxilios" y "primeros
-  auxilios". Se asume hasta que haya catálogo; consolidar después es una migración de datos.
+  mano] → la línea de tiempo las muestra juntas y marca el origen de cada una.
+- [Un handler de cierre falla y queda una patrulla abierta en otra unidad] → la pantalla lo
+  muestra con un `Aviso` y se cierra a mano.
+- [Catálogo vacío al empezar] → la pantalla de carga lo dice y señala a Administración. El demo
+  muestra un catálogo completo para tomar de ejemplo.
+- [Detalles que no son iguales para la regla, como "Cocina" y "Cocinero"] → se aceptan como
+  distintos; la normalización sólo absorbe mayúsculas y espacios.
 
 ## Migration Plan
 
-Migraciones nuevas en `estructura` (tabla `subunidades`) y en `trayectoria` (tramos, hitos,
-insignias), aplicadas al arrancar como el resto. Nada que migrar hacia atrás: las tablas
-nacen vacías y el módulo es opcional. `modules.ts` suma `trayectoria`.
+Migraciones nuevas en `estructura` (subunidades y sus períodos) y en `trayectoria` (catálogo,
+tramos y progresiones), aplicadas al arrancar. Las tablas nacen vacías y el módulo es opcional.
+`modules.ts` suma `trayectoria`.
