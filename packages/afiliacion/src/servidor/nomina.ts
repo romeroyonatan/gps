@@ -1,4 +1,4 @@
-import type { Alcance, Core } from '@gps/core'
+import { type Alcance, type Core, crearRegistradorDeLecturas } from '@gps/core'
 import { aFechaDeCalendario } from '@gps/core/fechas'
 import type { Estructura } from '@gps/estructura/dominio'
 import {
@@ -54,11 +54,22 @@ export function crearConsultasDeLaNomina(
     personaIds: readonly string[],
   ) => Promise<ReadonlySet<string>>,
 ) {
-  async function nomina(alcance: Alcance, grupoId: string) {
+  const registrarLectura = crearRegistradorDeLecturas(core)
+
+  async function nomina(alcance: Alcance, grupoId: string, formato: 'pdf' | 'xlsx') {
     if (!puedeVerPersonasDelGrupo(alcance, grupoId)) throw new NominaFueraDeAlcance(grupoId)
 
     const grupo = await estructura.obtenerGrupo(grupoId)
     if (!grupo) throw new GrupoInexistente(grupoId)
+    registrarLectura({
+      actorPersonaId: alcance.actor.personaId,
+      modulo: 'afiliacion',
+      accion: 'nomina.exportar',
+      grupoId,
+      entidadTipo: 'grupo',
+      entidadId: grupoId,
+      resumen: { formato },
+    })
 
     const fecha = aFechaDeCalendario(core.reloj.ahora())
     const periodo = periodoDe(fecha)
@@ -81,7 +92,7 @@ export function crearConsultasDeLaNomina(
 
   return {
     async pdfDeLaNomina(alcance: Alcance, grupoId: string) {
-      const datos = await nomina(alcance, grupoId)
+      const datos = await nomina(alcance, grupoId, 'pdf')
       return {
         nombre: nombreDelArchivo(datos.grupo, datos.fecha, 'pdf'),
         contenido: await armarPdfDeLaNomina(datos),
@@ -89,7 +100,7 @@ export function crearConsultasDeLaNomina(
     },
 
     async xlsxDeLaNomina(alcance: Alcance, grupoId: string) {
-      const { grupo, fecha, periodo, secciones, miembros } = await nomina(alcance, grupoId)
+      const { grupo, fecha, periodo, secciones, miembros } = await nomina(alcance, grupoId, 'xlsx')
       const miembrosPorId = new Map(miembros.map((miembro) => [miembro.persona.id, miembro]))
       const cargosPorPersona = new Map<string, string[]>()
       for (const { personaId, cargo } of await personas.cargosDelGrupoEn(grupoId, fecha)) {

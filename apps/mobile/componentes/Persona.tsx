@@ -1,40 +1,25 @@
-import { usePersonasDelGrupo } from '@gps/api'
+import { usePersona as useFichaDePersona } from '@gps/api'
 import type { ReactNode } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { Cargando, Falla, FILA, Marco, Vacio, Volver } from '../src/ui'
 
-export type Persona = NonNullable<
-  ReturnType<typeof usePersonasDelGrupo>['data']
->['personas'][number]
-
-/** Lo que la persona es hoy. Se busca en la nómina del grupo y no se consulta
- *  de a una: la lista ya está en la caché cuando se viene de ahí, y una
- *  consulta por persona no traería ningún dato nuevo. Es lo mismo que hace la
- *  web en `apps/web/src/pantallas/Persona.tsx`. */
-export function usePersona(grupoId: string, personaId: string) {
-  const lista = usePersonasDelGrupo(grupoId)
-  return {
-    ...lista,
-    persona: lista.data?.personas.find((persona) => persona.id === personaId),
-  }
-}
+export type Persona = NonNullable<ReturnType<typeof useFichaDePersona>['data']>
 
 /** La cáscara de las tres pantallas de una persona: el mismo scroll, el mismo
  *  camino de vuelta, la misma carga y el mismo vacío. */
 export function PantallaDePersona(props: {
-  grupoId: string
   personaId: string
   volverA: string
   volverTexto: string
   children: (persona: Persona) => ReactNode
 }) {
-  const { persona, isPending, error } = usePersona(props.grupoId, props.personaId)
+  const { data: persona, isPending, error } = useFichaDePersona(props.personaId)
 
   return (
     <Marco keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       <Volver href={props.volverA}>{props.volverTexto}</Volver>
-      {isPending && <Cargando>Consultando la nómina…</Cargando>}
-      {error && <Falla>No se pudo consultar la nómina: {error.message}</Falla>}
+      {isPending && <Cargando>Consultando la ficha…</Cargando>}
+      {error && <Falla>No se pudo consultar la ficha: {error.message}</Falla>}
       {!isPending && !error && !persona && (
         <Vacio>No hay ninguna persona de este grupo con esa dirección.</Vacio>
       )}

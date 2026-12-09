@@ -39,6 +39,7 @@ export {
   useEditarPersona,
   useIntegrarEquipo,
   useJefesDeGrupos,
+  usePersona,
   usePersonasDelGrupo,
   useRegistrarPases,
   useRevocarCargo,

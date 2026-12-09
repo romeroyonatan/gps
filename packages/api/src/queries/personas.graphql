@@ -1,32 +1,42 @@
 # packages/api/src/queries/personas.graphql
+fragment PersonaCompleta on Persona {
+  id
+  tipoDeDocumento
+  numeroDeDocumento
+  nombres
+  apellidos
+  fechaDeNacimiento
+  domicilio
+  telefonoDeContacto
+  pertenencia {
+    categoria
+    unidadId
+    desde
+  }
+  cargos {
+    id
+    cargo
+    desde
+    hasta
+  }
+  equipos {
+    id
+    equipoId
+    tipo
+    desde
+    hasta
+  }
+}
+
 query Personas($grupoId: ID!) {
   personas(grupoId: $grupoId) {
-    id
-    tipoDeDocumento
-    numeroDeDocumento
-    nombres
-    apellidos
-    fechaDeNacimiento
-    domicilio
-    telefonoDeContacto
-    pertenencia {
-      categoria
-      unidadId
-      desde
-    }
-    cargos {
-      id
-      cargo
-      desde
-      hasta
-    }
-    equipos {
-      id
-      equipoId
-      tipo
-      desde
-      hasta
-    }
+    ...PersonaCompleta
+  }
+}
+
+query Persona($personaId: ID!) {
+  persona(personaId: $personaId) {
+    ...PersonaCompleta
   }
 }
 

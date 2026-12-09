@@ -29,6 +29,7 @@ export type {
 } from './core'
 export type { BusDeEventos, Eventos } from './eventos'
 export { crearBusDeEventos } from './eventos'
+export { crearRegistradorDeLecturas } from './lecturas'
 export type { Marcas } from './marcas'
 export type { Migracion } from './migraciones'
 export { aplicarMigraciones } from './migraciones'

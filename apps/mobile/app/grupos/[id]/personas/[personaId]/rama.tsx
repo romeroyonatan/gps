@@ -22,7 +22,6 @@ export default function Pantalla() {
 
   return (
     <PantallaDePersona
-      grupoId={id}
       personaId={personaId}
       volverA={`/grupos/${id}/personas/${personaId}`}
       volverTexto="Persona"

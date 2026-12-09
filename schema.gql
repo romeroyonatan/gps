@@ -765,6 +765,11 @@ type Query {
   permisos(grupoId: ID!): [Permiso!]!
 
   """
+  La ficha de una persona del grupo, para su jefatura y Secretaría.
+  """
+  persona(personaId: ID!): Persona
+
+  """
   La persona de esta sesión, o null si el pedido es anónimo.
   """
   personaActual: PersonaAutenticada

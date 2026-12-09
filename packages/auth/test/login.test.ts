@@ -23,7 +23,7 @@ const estructuraFalsa = {
 const personas: Personas = {
   nombreDe: async () => null,
   personaExiste: async () => true,
-  grupoVigenteDe: async () => null,
+  grupoVigenteDe: async () => 'grupo-42',
   funcionesVigentes: async () => [],
   miembrosActivos: async () => [],
   ocupantesDelCargo: async () => [],
@@ -50,13 +50,19 @@ function montar(subject = 'subject-1') {
   base.exec('PRAGMA foreign_keys = ON')
   const bd: Bd = drizzle(base)
   let contador = 0
+  const eventosAuditoria: Parameters<Core['auditoria']['registrar']>[0][] = []
   const core: Core = {
     config: { version: '0.0.0', entorno: 'prueba', puerto: 0 },
     logger: { info: () => {}, error: () => {} },
     reloj: { ahora: () => new Date('1970-01-01T00:00:00Z') },
     bd,
     eventos: crearBusDeEventos(),
-    auditoria: { registrar: () => 'evento_de_auditoria_test' },
+    auditoria: {
+      registrar: (datos) => {
+        eventosAuditoria.push(datos)
+        return 'evento_de_auditoria_test'
+      },
+    },
     modulos: ['auth'],
     sellador: {
       sellar: (datos: string) => ({ sello: `sellado:${datos}`, claveId: 'prueba' }),
@@ -85,12 +91,12 @@ function montar(subject = 'subject-1') {
   const servicio = crearServicioDeAuth(core, personas, estructuraFalsa, {
     google: proveedorFalso(subject),
   })
-  return { bd, servicio }
+  return { bd, servicio, eventosAuditoria }
 }
 
 describe('iniciarLogin / completarLogin', () => {
   test('una identidad ya vinculada abre sesión al completar el login', async () => {
-    const { bd, servicio } = montar()
+    const { bd, servicio, eventosAuditoria } = montar()
     bd.run(
       sql`INSERT INTO identidades_externas VALUES
           ('identidad_1', 'persona_1', 'google', 'subject-1', NULL, 0, 0)`,
@@ -112,10 +118,28 @@ describe('iniciarLogin / completarLogin', () => {
       estaElevada: false,
       elevadaHasta: null,
     })
+    expect(eventosAuditoria).toContainEqual(
+      expect.objectContaining({
+        actorPersonaId: 'persona_1',
+        accion: 'sesion.iniciar',
+        grupoId: 'grupo-42',
+        resumen: { proveedor: 'google', plataforma: 'web' },
+        resultado: 'exitoso',
+      }),
+    )
+
+    await servicio.revocarSesion(sesion.sesionId)
+    expect(eventosAuditoria).toContainEqual(
+      expect.objectContaining({
+        actorPersonaId: 'persona_1',
+        accion: 'sesion.revocar',
+        grupoId: 'grupo-42',
+      }),
+    )
   })
 
   test('un subject sin activar no autentica: hace falta invitación', async () => {
-    const { servicio } = montar()
+    const { servicio, eventosAuditoria } = montar()
     const inicio = servicio.iniciarLogin('google', 'web', 'https://gps.test/callback')
     await expect(
       servicio.completarLogin({
@@ -124,6 +148,16 @@ describe('iniciarLogin / completarLogin', () => {
         code: 'un-codigo',
       }),
     ).rejects.toThrow(IdentidadNoVinculada)
+    expect(eventosAuditoria).toContainEqual(
+      expect.objectContaining({
+        actorPersonaId: null,
+        grupoId: undefined,
+        accion: 'sesion.iniciar',
+        resultado: 'rechazado',
+        resumen: { proveedor: 'google', plataforma: 'web' },
+      }),
+    )
+    expect(JSON.stringify(eventosAuditoria)).not.toContain('subject-1')
   })
 
   test('un state que no coincide rechaza la transacción', async () => {

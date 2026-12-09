@@ -332,7 +332,7 @@ describe('autorizacion de tesoreria', () => {
   })
 
   test('jefatura y secretaria leen la cuenta de su grupo y no la del vecino', async () => {
-    const { servicio } = montar()
+    const { servicio, eventos } = montar()
     await servicio.registrarPago(alcanceDe('tesoreriaDiocesana', null), unPago(GRUPO.id))
     await servicio.registrarPago(alcanceDe('tesoreriaDiocesana', null), unPago(OTRO_GRUPO.id))
 
@@ -340,15 +340,34 @@ describe('autorizacion de tesoreria', () => {
     expect(await servicio.listarMovimientos(jefe, GRUPO.id)).toHaveLength(1)
     expect(await servicio.listarMovimientos(jefe, OTRO_GRUPO.id)).toEqual([])
     expect((await servicio.listarCuentas(jefe)).map((cuenta) => cuenta.grupoId)).toEqual([GRUPO.id])
+    expect(eventos.find((evento) => evento.accion === 'cuenta.consultar')).toMatchObject({
+      actorPersonaId: 'persona_1',
+      grupoId: GRUPO.id,
+      entidadTipo: 'grupo',
+      entidadId: GRUPO.id,
+    })
+    expect(
+      eventos.some(
+        (evento) => evento.accion === 'cuenta.consultar' && evento.grupoId === OTRO_GRUPO.id,
+      ),
+    ).toBeFalse()
   })
 
   test('tesoreria diocesana ve la diocesis entera', async () => {
-    const { servicio } = montar()
+    const { servicio, eventos } = montar()
     const tesoreria = alcanceDe('tesoreriaDiocesana', null)
     expect((await servicio.listarCuentas(tesoreria)).map((cuenta) => cuenta.grupoId)).toEqual([
       GRUPO.id,
       OTRO_GRUPO.id,
     ])
+    const evento = eventos.find((uno) => uno.accion === 'cuentas.consultar')
+    expect(evento).toMatchObject({
+      actorPersonaId: 'persona_1',
+      modulo: 'tesoreria',
+      grupoId: null,
+      entidadTipo: 'cuentas',
+    })
+    expect(JSON.stringify(evento)).not.toContain(GRUPO.nombre)
   })
 
   test('jefatura y secretaria no escriben la cuenta, ni la propia', async () => {
