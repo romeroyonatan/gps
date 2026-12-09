@@ -14,28 +14,23 @@ de subunidad MUST NOT admitir subunidades.
 - **WHEN** se abre una subunidad en una unidad de la rama Castores
 - **THEN** el sistema rechaza la operación
 
-### Requirement: Abrir y cerrar una subunidad
-El sistema SHALL permitir abrir una subunidad en una unidad abierta, indicando su nombre. El
-nombre MUST estar presente y no ser sólo espacios. Dos subunidades abiertas de la misma
-unidad MUST NOT tener el mismo nombre. El sistema SHALL permitir cerrar una subunidad
-abierta; la cerrada MUST NOT aparecer entre las subunidades de la unidad y su nombre SHALL
-quedar libre. Las abren y las cierran la jefatura del grupo y su Secretaría.
+### Requirement: Abrir, cerrar, reabrir y renombrar una subunidad
+La jefatura y la Secretaría del grupo SHALL poder abrir una subunidad en una unidad abierta,
+cerrarla, reabrirla y renombrarla. El nombre MUST estar presente y MUST NOT repetirse dentro de
+la unidad, aunque la otra esté cerrada: en ese caso se ofrece reabrirla. Reabrir recupera la
+misma subunidad, sin nadie adentro.
 
 #### Scenario: Dos patrullas
 - **WHEN** se abren en una Tropa scout las patrullas "Águila" y "Jaguar"
 - **THEN** las dos quedan abiertas en esa unidad
 
-#### Scenario: Dos patrullas iguales
-- **WHEN** se abre una patrulla con el nombre de otra abierta de la misma unidad
-- **THEN** el sistema rechaza la operación
+#### Scenario: Nombre de una cerrada
+- **WHEN** se abre una patrulla "Águila" en una unidad que tiene una "Águila" cerrada
+- **THEN** el sistema rechaza la apertura y ofrece reabrir la cerrada
 
 #### Scenario: Mismo nombre en otra unidad
 - **WHEN** se abre una patrulla "Águila" en una Tropa scout y otra "Águila" en la otra Tropa scout del grupo
 - **THEN** las dos quedan abiertas
-
-#### Scenario: Reabrir con el mismo nombre
-- **WHEN** se abre una patrulla con el nombre de una ya cerrada de esa unidad
-- **THEN** la operación se acepta
 
 #### Scenario: Unidad cerrada
 - **WHEN** se abre una subunidad en una unidad cerrada
@@ -46,9 +41,10 @@ quedar libre. Las abren y las cierran la jefatura del grupo y su Secretaría.
 - **THEN** el sistema rechaza la operación
 
 ### Requirement: Las subunidades de una unidad
-El sistema SHALL devolver, para una unidad, sus subunidades abiertas con su nombre. Quiénes
-están en cada una no se devuelve acá: la estructura no conoce a las personas.
+El sistema SHALL devolver, para una unidad, sus subunidades abiertas con su nombre, y las
+cerradas para ofrecer reabrirlas. Quiénes están en cada una no se devuelve acá: la estructura
+no conoce a las personas.
 
 #### Scenario: Listado
 - **WHEN** se consulta una Tropa scout con dos patrullas abiertas y una cerrada
-- **THEN** se devuelven las dos abiertas con su nombre
+- **THEN** se devuelven las dos abiertas, y la cerrada aparte
