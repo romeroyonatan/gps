@@ -61,13 +61,19 @@ function montar(subject = 'subject-nuevo') {
   const bd: Bd = drizzle(base)
   let hora = new Date('1970-01-01T00:00:00Z')
   let contador = 0
+  const eventosAuditoria: Parameters<Core['auditoria']['registrar']>[0][] = []
   const core: Core = {
     config: { version: '0.0.0', entorno: 'prueba', puerto: 0 },
     logger: { info: () => {}, error: () => {} },
     reloj: { ahora: () => hora },
     bd,
     eventos: crearBusDeEventos(),
-    auditoria: { registrar: () => 'evento_de_auditoria_test' },
+    auditoria: {
+      registrar: (datos) => {
+        eventosAuditoria.push(datos)
+        return 'evento_de_auditoria_test'
+      },
+    },
     modulos: ['auth'],
     sellador: {
       sellar: (datos: string) => ({ sello: `sellado:${datos}`, claveId: 'prueba' }),
@@ -99,6 +105,7 @@ function montar(subject = 'subject-nuevo') {
   return {
     bd,
     servicio,
+    eventosAuditoria,
     avanzarA: (fecha: string) => {
       hora = new Date(fecha)
     },
@@ -151,7 +158,7 @@ describe('emitirInvitacion', () => {
 
 describe('consumirActivacion', () => {
   test('vincula el proveedor y abre sesión', async () => {
-    const { bd, servicio } = montar()
+    const { bd, servicio, eventosAuditoria } = montar()
     const invitacion = await servicio.emitirInvitacion(jefeDeGrupo1, {
       tipo: 'activacion',
       personaId: 'persona_1',
@@ -166,6 +173,15 @@ describe('consumirActivacion', () => {
       sql`SELECT persona_id FROM identidades_externas WHERE persona_id = 'persona_1'`,
     )
     expect(filas).toEqual([{ persona_id: 'persona_1' }])
+    expect(eventosAuditoria).toContainEqual(
+      expect.objectContaining({
+        actorPersonaId: 'persona_1',
+        accion: 'sesion.iniciar',
+        grupoId: 'grupo_1',
+        resumen: { proveedor: 'google', plataforma: 'web' },
+        resultado: 'exitoso',
+      }),
+    )
   })
 
   test('un secreto ya consumido, revocado o vencido no activa dos veces', async () => {

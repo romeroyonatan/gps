@@ -6,12 +6,22 @@ import {
   EditarPersonaDocument,
   IntegrarEquipoDocument,
   JefesDeGruposDocument,
+  PersonaDocument,
   PersonasDocument,
   RegistrarPasesDocument,
   RevocarCargoDocument,
   RevocarIntegranteDeEquipoDocument,
 } from './generated/graphql'
 import { useMutacion, useTransporte } from './proveedor'
+
+/** La ficha se consulta por id y usa una clave propia, sin hidratarse desde la nómina. */
+export function usePersona(personaId: string) {
+  const transporte = useTransporte()
+  return useQuery({
+    queryKey: ['personas', 'ficha', personaId],
+    queryFn: async () => (await transporte.ejecutar(PersonaDocument, { personaId })).persona,
+  })
+}
 
 /** Las personas de un grupo. No hay lista global: a una persona se llega por su
  *  grupo, que es como esta pensada la pantalla. */

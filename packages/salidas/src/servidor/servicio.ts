@@ -1,5 +1,5 @@
 import type { Archivos } from '@gps/archivos/dominio'
-import type { Actor, Alcance, Core } from '@gps/core'
+import { type Actor, type Alcance, type Core, crearRegistradorDeLecturas } from '@gps/core'
 import { tieneRol } from '@gps/core/roles'
 import type { Estructura } from '@gps/estructura/dominio'
 import type { Personas, TipoDeCargo } from '@gps/personas/dominio'
@@ -133,6 +133,7 @@ export function crearServicioDeSalidas(
   const emision = crearOperacionesDeEmision(core, personas, estructura, archivos, borradores)
   const firmas = crearOperacionesDeFirma(core, personas, estructura, archivos, borradores)
   const consultas = crearConsultasDeSalidas(core)
+  const registrarLectura = crearRegistradorDeLecturas(core)
 
   // Capa 2 en un solo lugar: toda operacion sobre un permiso empieza por
   // resolver de que grupo es y compararlo con el alcance. Las operaciones de
@@ -260,15 +261,42 @@ export function crearServicioDeSalidas(
     },
     async obtenerPermiso(alcance, permisoId) {
       const permiso = await consultas.obtenerPermiso(permisoId)
-      return permiso && (await puedeLeer(alcance, permiso.grupoId)) ? permiso : null
+      if (!permiso || !(await puedeLeer(alcance, permiso.grupoId))) return null
+      registrarLectura({
+        actorPersonaId: alcance.actor.personaId,
+        modulo: 'salidas',
+        accion: 'permiso.consultar',
+        grupoId: permiso.grupoId,
+        entidadTipo: 'permiso',
+        entidadId: permisoId,
+      })
+      return permiso
     },
     listarParticipantes: leyendo(consultas.listarParticipantes),
     listarParticipantesEmitidos: leyendo(consultas.listarParticipantesEmitidos),
     listarAdjuntos: leyendo(consultas.listarAdjuntos),
 
-    pdfDelPermiso: leyendo((permisoId) =>
-      armarPdfDelPermiso(core, estructura, archivos, borradores, firmas, consultas, permisoId),
-    ),
+    async pdfDelPermiso(alcance, permisoId) {
+      const grupoId = await grupoDe(permisoId)
+      if (!(await puedeLeer(alcance, grupoId))) throw new PermisoFueraDeAlcance()
+      registrarLectura({
+        actorPersonaId: alcance.actor.personaId,
+        modulo: 'salidas',
+        accion: 'permiso.pdf',
+        grupoId,
+        entidadTipo: 'permiso',
+        entidadId: permisoId,
+      })
+      return armarPdfDelPermiso(
+        core,
+        estructura,
+        archivos,
+        borradores,
+        firmas,
+        consultas,
+        permisoId,
+      )
+    },
 
     async puedeVerArchivosDe(recursoId, alcance, archivoId) {
       if (!alcance) return false

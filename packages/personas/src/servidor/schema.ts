@@ -172,6 +172,17 @@ export function registrarSchema(builder: Builder): void {
     }),
   })
 
+  builder.queryField('persona', (t) =>
+    t.field({
+      type: PersonaRef,
+      nullable: true,
+      description: 'La ficha de una persona del grupo, para su jefatura y Secretaría.',
+      args: { personaId: t.arg.id({ required: true }) },
+      resolve: async (_padre, args, contexto) =>
+        await contexto.personas.obtenerPersona(alcanceDe(contexto), String(args.personaId)),
+    }),
+  )
+
   builder.queryField('personas', (t) =>
     t.field({
       type: [PersonaRef],

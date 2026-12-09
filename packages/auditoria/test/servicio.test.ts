@@ -1,6 +1,12 @@
 import { Database } from 'bun:sqlite'
 import { describe, expect, test } from 'bun:test'
-import { type Alcance, type Bd, type Core, crearBusDeEventos } from '@gps/core'
+import {
+  type Alcance,
+  type Bd,
+  type Core,
+  crearBusDeEventos,
+  type DatosDeAuditoria,
+} from '@gps/core'
 import { drizzle } from 'drizzle-orm/bun-sqlite'
 import { crearServicioDeAuditoria } from '../src/servidor/servicio'
 
@@ -14,13 +20,19 @@ const CREAR = `CREATE TABLE eventos_de_auditoria (
 
 function montar() {
   const bd = drizzle(new Database(':memory:'))
+  const registros: DatosDeAuditoria[] = []
   bd.run(CREAR)
   const core = {
     bd,
     config: { entorno: 'prueba', puerto: 0, version: 'test' },
     modulos: [],
     eventos: crearBusDeEventos(),
-    auditoria: { registrar: () => 'evento' },
+    auditoria: {
+      registrar: (evento) => {
+        registros.push(evento)
+        return 'evento'
+      },
+    },
     reloj: { ahora: () => new Date(0) },
     nuevoId: () => 'id',
     nuevoSecreto: () => 'secreto',
@@ -38,7 +50,7 @@ function montar() {
     core,
     {
       nombreDe: async (id: string) => ({
-        nombres: id === 'actor-1' ? 'Ana' : 'Beto',
+        nombres: id.startsWith('actor-') ? 'Ana' : 'Beto',
         apellidos: 'Scout',
       }),
     } as never,
@@ -49,7 +61,7 @@ function montar() {
       ],
     } as never,
   )
-  return { bd, servicio }
+  return { bd, servicio, registros }
 }
 
 function alcance(grupoId = 'grupo-1', elevado = false): Alcance {
@@ -73,13 +85,60 @@ function insertar(
   grupo: string | null,
   modulo = 'salidas',
   accion = 'editar',
+  actor = 'actor-2',
 ) {
   bd.run(
-    `INSERT INTO eventos_de_auditoria VALUES ('${id}', ${fecha}, 'actor-1', null, '${modulo}', '${accion}', 'exitoso', 0, ${grupo ? `'${grupo}'` : 'null'}, 'permiso', 'p', null, '{}', '[]')`,
+    `INSERT INTO eventos_de_auditoria VALUES ('${id}', ${fecha}, '${actor}', null, '${modulo}', '${accion}', 'exitoso', 0, ${grupo ? `'${grupo}'` : 'null'}, 'permiso', 'p', null, '{}', '[]')`,
   )
 }
 
 describe('consulta de auditoría', () => {
+  test('registra filtros de la consulta sin copiar los eventos vistos', async () => {
+    const { servicio, registros } = montar()
+    await servicio.listar(alcance(), {
+      grupoId: 'grupo-1',
+      modulo: 'salidas',
+      accion: 'editar',
+      desde: new Date(0),
+    })
+
+    const evento = registros.find((uno) => uno.accion === 'auditoria.consultar')
+    expect(evento).toMatchObject({
+      actorPersonaId: 'actor-1',
+      modulo: 'auditoria',
+      grupoId: 'grupo-1',
+      entidadTipo: 'auditoria',
+      entidadId: 'grupo-1',
+      resumen: {
+        grupoId: 'grupo-1',
+        actorPersonaId: null,
+        modulo: 'salidas',
+        accion: 'editar',
+        desde: new Date(0).toISOString(),
+        hasta: null,
+      },
+    })
+    expect(JSON.stringify(evento)).not.toContain('Beto Scout')
+  })
+
+  test('la auditoría del grupo muestra la consulta de la ficha de otra persona', async () => {
+    const { bd, servicio } = montar()
+    bd.run(`INSERT INTO eventos_de_auditoria VALUES
+      ('ficha', 1, 'actor-2', null, 'personas', 'persona.consultar',
+       'exitoso', 0, 'grupo-1', 'persona', 'persona-2', 'persona-2', '{}', '[]')`)
+
+    const pagina = await servicio.listar(alcance())
+    expect(pagina.eventos).toMatchObject([
+      {
+        accion: 'persona.consultar',
+        actorPersonaId: 'actor-2',
+        entidadTipo: 'persona',
+        entidadId: 'persona-2',
+        objetivoPersonaId: 'persona-2',
+      },
+    ])
+  })
+
   test('secretaría sólo recibe su grupo y nombres legibles', async () => {
     const { bd, servicio } = montar()
     insertar(bd, 'e1', 1, 'grupo-1')
@@ -96,10 +155,22 @@ describe('consulta de auditoría', () => {
     )
   })
 
+  test('oculta las acciones propias incluso al filtrar por el actor', async () => {
+    const { bd, servicio } = montar()
+    insertar(bd, 'propio', 2, 'grupo-1', 'personas', 'crear', 'actor-1')
+    insertar(bd, 'ajeno', 1, 'grupo-1')
+
+    expect((await servicio.listar(alcance())).eventos.map((evento) => evento.id)).toEqual(['ajeno'])
+    expect((await servicio.listar(alcance(), { actorPersonaId: 'actor-1' })).eventos).toEqual([])
+    expect(
+      (await servicio.listar(alcance('grupo-1', true))).eventos.map((evento) => evento.id),
+    ).toEqual(['propio', 'ajeno'])
+  })
+
   test('muestra a quién se integró al equipo sin confundirlo con quien actuó', async () => {
     const { bd, servicio } = montar()
     bd.run(`INSERT INTO eventos_de_auditoria VALUES
-      ('e1', 1, 'actor-1', null, 'personas', 'equipo.secretaria.integrar',
+      ('e1', 1, 'actor-2', null, 'personas', 'equipo.secretaria.integrar',
        'exitoso', 0, 'grupo-1', 'integranteDeEquipo', 'integrante-1', 'persona-2',
        '{"personaId":"persona-2"}', '[]')`)
     const pagina = await servicio.listar(alcance())

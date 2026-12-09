@@ -681,6 +681,28 @@ describe('listar', () => {
 })
 
 describe('pdf del permiso', () => {
+  test('registra el detalle y el PDF por referencia, sin copiar datos', async () => {
+    const { servicio, eventos } = montar()
+    const permiso = await permisoConGente(servicio)
+
+    await servicio.obtenerPermiso(alcanceSinLimites(), permiso.id)
+    await servicio.emitir(alcanceSinLimites(), permiso.id)
+    await servicio.pdfDelPermiso(alcanceSinLimites(), permiso.id)
+
+    const detalle = eventos.find((evento) => evento.accion === 'permiso.consultar')
+    const pdf = eventos.find((evento) => evento.accion === 'permiso.pdf')
+    for (const evento of [detalle, pdf]) {
+      expect(evento).toMatchObject({
+        actorPersonaId: 'interno',
+        grupoId: GRUPO_ID,
+        entidadTipo: 'permiso',
+        entidadId: permiso.id,
+      })
+      expect(JSON.stringify(evento)).not.toContain('Nombre')
+      expect(JSON.stringify(evento)).not.toContain('Alvarez')
+    }
+  })
+
   test('un borrador todavia no tiene PDF', async () => {
     const { servicio } = montar()
     const permiso = await permisoConGente(servicio)

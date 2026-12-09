@@ -1,8 +1,8 @@
-import type { Alcance, Core } from '@gps/core'
+import { type Alcance, type Core, crearRegistradorDeLecturas } from '@gps/core'
 import { ErrorDeNegocio } from '@gps/core/errores'
 import type { Estructura } from '@gps/estructura/dominio'
 import type { Personas } from '@gps/personas/dominio'
-import { and, desc, eq, gte, inArray, lt, lte, or, type SQL } from 'drizzle-orm'
+import { and, desc, eq, gte, inArray, isNull, lt, lte, ne, or, type SQL } from 'drizzle-orm'
 import {
   type EventoDeAuditoria,
   type FiltrosDeAuditoria,
@@ -39,6 +39,8 @@ export function crearServicioDeAuditoria(
   personas: Personas,
   estructura: Estructura,
 ): ServicioDeAuditoria {
+  const registrarLectura = crearRegistradorDeLecturas(core)
+
   return {
     async listar(alcance, filtros = {}) {
       const permitidos = gruposAuditables(alcance.actor)
@@ -47,8 +49,33 @@ export function crearServicioDeAuditoria(
       if (filtros.grupoId && permitidos !== null && !permitidos.includes(filtros.grupoId)) {
         throw new AuditoriaDenegada('No tenés acceso a la auditoría de ese grupo.')
       }
+      const grupoId = filtros.grupoId ?? (permitidos?.length === 1 ? permitidos[0] : null)
+      registrarLectura({
+        actorPersonaId: alcance.actor.personaId,
+        modulo: 'auditoria',
+        accion: 'auditoria.consultar',
+        grupoId,
+        entidadTipo: 'auditoria',
+        entidadId: grupoId,
+        resumen: {
+          grupoId: filtros.grupoId ?? null,
+          actorPersonaId: filtros.actorPersonaId ?? null,
+          modulo: filtros.modulo ?? null,
+          accion: filtros.accion ?? null,
+          desde: filtros.desde?.toISOString() ?? null,
+          hasta: filtros.hasta?.toISOString() ?? null,
+        },
+      })
 
       const condiciones: SQL[] = []
+      if (!alcance.esAdministrador) {
+        condiciones.push(
+          or(
+            isNull(eventosDeAuditoria.actorPersonaId),
+            ne(eventosDeAuditoria.actorPersonaId, alcance.actor.personaId),
+          ) as SQL,
+        )
+      }
       if (permitidos !== null)
         condiciones.push(inArray(eventosDeAuditoria.grupoId, [...permitidos]))
       if (filtros.grupoId) condiciones.push(eq(eventosDeAuditoria.grupoId, filtros.grupoId))

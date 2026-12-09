@@ -6,7 +6,7 @@ import {
   useEditarPersona,
   useGrupo,
   useIntegrarEquipo,
-  usePersonasDelGrupo,
+  usePersona,
   useRevocarCargo,
   useRevocarIntegranteDeEquipo,
 } from '@gps/api'
@@ -48,7 +48,7 @@ import {
 import { DatosPersonales } from './DatosPersonales'
 import { Cargos, Unidades } from './Vinculos'
 
-type Persona = NonNullable<ReturnType<typeof usePersonasDelGrupo>['data']>['personas'][number]
+type Persona = NonNullable<ReturnType<typeof usePersona>['data']>
 
 const SECRETARIA = 'secretaria'
 
@@ -56,17 +56,6 @@ const SECRETARIA = 'secretaria'
  *  Se normaliza sólo en esta frontera, como en el resto de las pantallas. */
 const vigente = (periodo: { desde: string; hasta?: string | null }, hoy: Date) =>
   estaVigente({ desde: periodo.desde, hasta: periodo.hasta ?? null }, hoy)
-
-/** Lo que la persona es hoy, para las tres pantallas. Buscar en la nómina y no
- *  consultar de a una: la lista ya está en la caché cuando se viene de ahí, y
- *  una consulta por persona no traería ningún dato nuevo. */
-function usePersona(grupoId: string, personaId: string) {
-  const lista = usePersonasDelGrupo(grupoId)
-  return {
-    ...lista,
-    persona: lista.data?.personas.find((persona) => persona.id === personaId),
-  }
-}
 
 /** Un dato con su nombre a la izquierda: la fila de 56px de la guía, sin
  *  chevron porque acá no se entra a ningún lado. */
@@ -82,19 +71,18 @@ function Dato(props: { nombre: string; children: ReactNode }) {
 /** La cáscara de las tres: el mismo encabezado, el mismo estado de carga y el
  *  mismo vacío. Sin esto, cada una repite las cuatro ramas. */
 function Pantalla(props: {
-  grupoId: string
   personaId: string
   volverA: string
   volverTexto: string
   children: (persona: Persona) => ReactNode
 }) {
-  const { persona, isPending, error } = usePersona(props.grupoId, props.personaId)
+  const { data: persona, isPending, error } = usePersona(props.personaId)
 
   return (
     <>
       <Volver href={props.volverA}>{props.volverTexto}</Volver>
-      {isPending && <Cargando>Consultando la nómina…</Cargando>}
-      {error && <Falla>No se pudo consultar la nómina: {error.message}</Falla>}
+      {isPending && <Cargando>Consultando la ficha…</Cargando>}
+      {error && <Falla>No se pudo consultar la ficha: {error.message}</Falla>}
       {!isPending && !error && !persona && (
         <Vacio>No hay ninguna persona de este grupo con esa dirección.</Vacio>
       )}
@@ -122,7 +110,6 @@ export function Persona(props: { grupoId: string; personaId: string }) {
 
   return (
     <Pantalla
-      grupoId={props.grupoId}
       personaId={props.personaId}
       volverA={`/grupos/${props.grupoId}/nomina`}
       volverTexto="Nómina"
@@ -330,12 +317,7 @@ export function EditarPersona(props: { grupoId: string; personaId: string }) {
     problemas.find((problema) => problema.campo === campo)?.mensaje
 
   return (
-    <Pantalla
-      grupoId={props.grupoId}
-      personaId={props.personaId}
-      volverA={volver}
-      volverTexto="Persona"
-    >
+    <Pantalla personaId={props.personaId} volverA={volver} volverTexto="Persona">
       {(persona) => {
         // La primera vez el formulario arranca con lo que hay guardado.
         const valor: DatosDePersona = datos ?? {
@@ -411,12 +393,7 @@ export function CambioDeRama(props: { grupoId: string; personaId: string }) {
     problemas.find((problema) => problema.campo === campo)?.mensaje
 
   return (
-    <Pantalla
-      grupoId={props.grupoId}
-      personaId={props.personaId}
-      volverA={volver}
-      volverTexto="Persona"
-    >
+    <Pantalla personaId={props.personaId} volverA={volver} volverTexto="Persona">
       {(persona) => {
         const unidades = grupo?.unidades ?? []
         const actual = unidades.find((una) => una.id === persona.pertenencia.unidadId)

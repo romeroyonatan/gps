@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { type Alcance, alcanceSinLimites, type Core } from '@gps/core'
+import { type Alcance, alcanceSinLimites, type Core, type DatosDeAuditoria } from '@gps/core'
 import type { Estructura, GrupoConUnidades } from '@gps/estructura/dominio'
 import type { MiembroDelGrupo, Personas } from '@gps/personas/dominio'
 import { crearConsultasDeLaNomina, NominaFueraDeAlcance } from '../src/servidor/nomina'
@@ -66,8 +66,16 @@ const MIEMBROS: readonly MiembroDelGrupo[] = [
   },
 ]
 
-function consultas() {
-  const core = { reloj: { ahora: () => HORA } } as Core
+function consultas(eventos: DatosDeAuditoria[] = []) {
+  const core = {
+    reloj: { ahora: () => HORA },
+    auditoria: {
+      registrar: (evento: DatosDeAuditoria) => {
+        eventos.push(evento)
+        return 'evento'
+      },
+    },
+  } as Core
   const personas = {
     async miembrosDelGrupo() {
       return MIEMBROS
@@ -107,6 +115,23 @@ describe('la nómina para bajar', () => {
     const { nombre, contenido } = await consultas().pdfDeLaNomina(alcanceSinLimites(), 'g1')
     expect(nombre).toBe('nomina-grupo-12-1970-06-01.pdf')
     expect(new TextDecoder().decode(contenido.subarray(0, 5))).toBe('%PDF-')
+  })
+
+  test('registra el formato exportado sin copiar la nómina', async () => {
+    const eventos: DatosDeAuditoria[] = []
+    await consultas(eventos).xlsxDeLaNomina(alcanceSinLimites(), 'g1')
+
+    const evento = eventos.find((uno) => uno.accion === 'nomina.exportar')
+    expect(evento).toMatchObject({
+      actorPersonaId: 'interno',
+      modulo: 'afiliacion',
+      grupoId: 'g1',
+      entidadTipo: 'grupo',
+      entidadId: 'g1',
+      resumen: { formato: 'xlsx' },
+    })
+    expect(JSON.stringify(evento)).not.toContain('Catalina')
+    expect(JSON.stringify(evento)).not.toContain('46118450')
   })
 
   test('el mismo pedido da los mismos bytes: el PDF es reproducible', async () => {

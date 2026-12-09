@@ -93,6 +93,7 @@ function estructuraFalsa(grupos: readonly GrupoConUnidades[] = [GRUPO]): Estruct
 function montarConBd(
   reloj: Reloj = { ahora: () => HORA },
   estructura: Estructura = estructuraFalsa(),
+  alRegistrarAuditoria?: (evento: DatosDeAuditoria) => void,
 ): { servicio: ServicioDePersonas; bd: Bd; eventos: DatosDeAuditoria[] } {
   const base = new Database(':memory:')
   base.exec('PRAGMA foreign_keys = ON')
@@ -108,6 +109,7 @@ function montarConBd(
     eventos: crearBusDeEventos(),
     auditoria: {
       registrar: (evento) => {
+        alRegistrarAuditoria?.(evento)
         eventos.push(evento)
         return 'evento_de_auditoria_test'
       },
@@ -347,6 +349,46 @@ describe('listarPersonas', () => {
       'secretaria',
       'tesoreriaDiocesana',
     ])
+  })
+})
+
+describe('lecturas auditadas', () => {
+  test('audita la ficha por persona y agrupa la nómina del mismo grupo', async () => {
+    const { servicio, eventos } = montarConBd()
+    const persona = await servicio.crearPersona(alcanceSinLimites(), valida, ingreso)
+    const alcance = alcanceDe(actor('jefeDeGrupo'), ['grupo_1'])
+
+    expect(await servicio.obtenerPersona(alcance, persona.id)).toMatchObject({ id: persona.id })
+    await servicio.listarPersonas(alcance, 'grupo_1')
+    await servicio.listarPersonas(alcance, 'grupo_1')
+
+    expect(eventos.filter((evento) => evento.accion === 'persona.consultar')).toMatchObject([
+      {
+        actorPersonaId: 'actor',
+        grupoId: 'grupo_1',
+        entidadTipo: 'persona',
+        entidadId: persona.id,
+        objetivoPersonaId: persona.id,
+      },
+    ])
+    expect(eventos.filter((evento) => evento.accion === 'personas.listar')).toMatchObject([
+      {
+        actorPersonaId: 'actor',
+        grupoId: 'grupo_1',
+        entidadTipo: 'grupo',
+        entidadId: 'grupo_1',
+      },
+    ])
+  })
+
+  test('si no se puede registrar la consulta, no devuelve la nómina', async () => {
+    const { servicio } = montarConBd(undefined, undefined, () => {
+      throw new Error('falló auditoría')
+    })
+
+    await expect(
+      servicio.listarPersonas(alcanceDe(actor('jefeDeGrupo'), ['grupo_1']), 'grupo_1'),
+    ).rejects.toThrow('falló auditoría')
   })
 })
 

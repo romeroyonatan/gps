@@ -62,6 +62,27 @@ test('exporta todas las páginas del recorte, no sólo las visibles', async () =
   ])
 })
 
+test('la exportación respeta los eventos ya filtrados por auditoria.listar', async () => {
+  const eventos = [evento, { ...evento, id: 'ajeno', actorPersonaId: 'jefa', actorNombre: 'Jefa' }]
+  const ctx = {
+    alcance,
+    auditoria: {
+      listar: async (actor: typeof alcance) => ({
+        eventos: eventos.filter((uno) => uno.actorPersonaId !== actor.actor.personaId),
+        cursorSiguiente: null,
+      }),
+    },
+  } as unknown as Context
+  const respuesta = await rutaDeExportacionDeAuditoria(
+    ctx,
+    logger,
+    new Request('http://localhost/auditoria.xlsx?grupoId=grupo-1'),
+  )
+  const planilla = new TextDecoder().decode(await respuesta.arrayBuffer())
+  expect(planilla).not.toContain('evento-1')
+  expect(planilla).toContain('ajeno')
+})
+
 test('la descarga devuelve Excel y rechaza sin sesión o permiso', async () => {
   const { ctx } = contexto()
   const url = 'http://localhost/auditoria.xlsx?grupoId=grupo-1'

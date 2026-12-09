@@ -62,12 +62,7 @@ export default function Pantalla() {
   const puede = actor !== null && puedeAdministrarPlantelDeGrupo(actor, id)
 
   return (
-    <PantallaDePersona
-      grupoId={id}
-      personaId={personaId}
-      volverA={`/grupos/${id}/nomina`}
-      volverTexto="Nómina"
-    >
+    <PantallaDePersona personaId={personaId} volverA={`/grupos/${id}/nomina`} volverTexto="Nómina">
       {(persona) => {
         const unidad = grupo?.unidades.find((una) => una.id === persona.pertenencia.unidadId)
         const cargos = persona.cargos.filter((cargo) => vigente(cargo, ahora))

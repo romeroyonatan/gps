@@ -1,4 +1,10 @@
-import type { Actor, Alcance, Core, RolConAmbito } from '@gps/core'
+import {
+  type Actor,
+  type Alcance,
+  type Core,
+  crearRegistradorDeLecturas,
+  type RolConAmbito,
+} from '@gps/core'
 import { ErrorDeNegocio } from '@gps/core/errores'
 import { aFechaDeCalendario } from '@gps/core/fechas'
 import type { Estructura } from '@gps/estructura/dominio'
@@ -118,6 +124,8 @@ export interface ServicioDePersonas extends Personas {
     pases: readonly Pase[],
   ): Promise<readonly Pertenencia[]>
 
+  /** Una persona del padrón de un grupo, sólo para su jefatura y Secretaría. */
+  obtenerPersona(alcance: Alcance, personaId: string): Promise<PersonaConVinculos | null>
   /** Las personas con pertenencia vigente en ese grupo, ordenadas por apellido. */
   listarPersonas(alcance: Alcance, grupoId: string): Promise<readonly PersonaConVinculos[]>
 
@@ -202,6 +210,8 @@ function rolDelCargo(cargo: TipoDeCargo, ambitoId: string | null): RolConAmbito 
  *  saber si hay un request encima, que es lo que le permite correr dentro del
  *  telefono. */
 export function crearServicioDePersonas(core: Core, estructura: Estructura): ServicioDePersonas {
+  const registrarLectura = crearRegistradorDeLecturas(core)
+
   async function validarAsignacionDeCargo(datos: DatosDeAsignacionDeCargo): Promise<void> {
     // Que la entidad exista y siga abierta lo verifica estructura, no una
     // foreign key: sus tablas son de otro modulo. Es la misma perdida
@@ -981,8 +991,71 @@ export function crearServicioDePersonas(core: Core, estructura: Estructura): Ser
         .flatMap((fila) => (fila.grupoId === null ? [] : [{ ...fila, grupoId: fila.grupoId }]))
     },
 
+    async obtenerPersona(alcance, personaId) {
+      const grupoId = core.bd
+        .select({ grupoId: pertenencias.grupoId })
+        .from(pertenencias)
+        .where(and(eq(pertenencias.personaId, personaId), isNull(pertenencias.hasta)))
+        .get()?.grupoId
+      if (!grupoId || !puedeVerPersonasDelGrupo(alcance, grupoId)) return null
+
+      registrarLectura({
+        actorPersonaId: alcance.actor.personaId,
+        modulo: 'personas',
+        accion: 'persona.consultar',
+        grupoId,
+        entidadTipo: 'persona',
+        entidadId: personaId,
+        objetivoPersonaId: personaId,
+      })
+
+      const fila = core.bd
+        .select()
+        .from(pertenencias)
+        .innerJoin(personas, eq(personas.id, pertenencias.personaId))
+        .where(and(eq(pertenencias.personaId, personaId), isNull(pertenencias.hasta)))
+        .get()
+      if (!fila) return null
+      const cargos = core.bd
+        .select()
+        .from(tablaDeCargos)
+        .where(and(eq(tablaDeCargos.ambitoId, grupoId), isNull(tablaDeCargos.revocadoEn)))
+        .all()
+        .filter((cargo) => cargo.personaId === personaId)
+      const equiposDePersona = core.bd
+        .select({ integrante: integrantesDeEquipo, tipo: equipos.tipo })
+        .from(integrantesDeEquipo)
+        .innerJoin(equipos, eq(equipos.id, integrantesDeEquipo.equipoId))
+        .where(
+          and(
+            eq(integrantesDeEquipo.personaId, personaId),
+            isNull(integrantesDeEquipo.revocadoEn),
+            or(
+              eq(equipos.ambitoTipo, 'diocesis'),
+              and(eq(equipos.ambitoTipo, 'grupo'), eq(equipos.ambitoId, grupoId)),
+            ),
+          ),
+        )
+        .all()
+        .map(({ integrante, tipo }) => ({ ...integrante, tipo }))
+      return {
+        ...fila.personas,
+        pertenencia: fila.pertenencias,
+        cargos,
+        equipos: equiposDePersona,
+      }
+    },
+
     async listarPersonas(alcance, grupoId) {
       if (!puedeVerPersonasDelGrupo(alcance, grupoId)) return []
+      registrarLectura({
+        actorPersonaId: alcance.actor.personaId,
+        modulo: 'personas',
+        accion: 'personas.listar',
+        grupoId,
+        entidadTipo: 'grupo',
+        entidadId: grupoId,
+      })
       // Dos consultas y el armado en memoria, el mismo criterio que
       // listarDistritos: con la cantidad de personas de un grupo alcanza de
       // sobra, y si algun dia deja de alcanzar se arregla en un solo lugar.

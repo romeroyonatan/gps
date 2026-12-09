@@ -244,7 +244,19 @@ el cambio. No es opcional ni se deja para después: una escritura sin evento es 
   evento quedó.
 
 El registro es de sólo agregado; lo leen Jefatura y Secretaría de su grupo y el
-administrador elevado toda la diócesis. Detalle en `docs/arquitectura.md`, sección 10.
+administrador elevado toda la diócesis. Sin elevación, nadie recibe sus propios eventos;
+el filtro está en el servicio y también afecta la exportación. El administrador elevado sí
+ve los suyos.
+
+También se auditan las lecturas de datos personales: ficha y nómina, exportaciones, permisos
+y PDF, cuentas corrientes y consultas de auditoría; el directorio no. En el servicio dueño,
+creá `crearRegistradorDeLecturas(core)` y registrá después de autorizar y antes de devolver
+los datos. Si falla el registro, la consulta debe fallar. Pasá sólo actor, recurso, grupo y
+metadatos reducidos; nunca los datos leídos. El helper agrupa en memoria por actor, módulo,
+acción y entidad durante diez minutos usando `core.reloj`. Los inicios de sesión y las
+activaciones registran `sesion.iniciar` con proveedor, plataforma y grupo vigente; una
+identidad no vinculada se registra como rechazada, sólo con proveedor y sin actor. Las
+revocaciones también llevan el grupo. Detalle en `docs/arquitectura.md`, sección 10.
 
 **Navegación del grupo.** En el teléfono son cinco destinos: Principal, Nómina, Salidas,
 Tesorería y Más. Más es una pantalla (`/grupos/:id/mas`) con Plantel y Auditoría, y

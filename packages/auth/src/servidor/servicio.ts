@@ -219,7 +219,7 @@ export function crearServicioDeAuth(
     transaccion: string
     stateRecibido: string
     code: string
-  }): Promise<{ proveedor: ProveedorDeIdentidad; subject: string }> {
+  }): Promise<{ proveedor: ProveedorDeIdentidad; plataforma: Plataforma; subject: string }> {
     const abierta = abrirTransaccion(datos.transaccion)
     if (abierta.state !== datos.stateRecibido) {
       throw new TransaccionDeLoginInvalida('el estado no coincide')
@@ -231,30 +231,43 @@ export function crearServicioDeAuth(
       redirectUri: abierta.redirectUri,
       plataforma: abierta.plataforma,
     })
-    return { proveedor: abierta.proveedor, subject }
+    return { proveedor: abierta.proveedor, plataforma: abierta.plataforma, subject }
   }
 
-  function crearSesion(
+  async function crearSesion(
     identidadId: string,
     personaId: string,
-  ): { secreto: string; sesionId: string } {
+    proveedor: ProveedorDeIdentidad,
+    plataforma: Plataforma,
+  ): Promise<{ secreto: string; sesionId: string }> {
     const ahora = core.reloj.ahora()
     const secreto = core.nuevoSecreto()
     const sesionId = core.nuevoId('sesion')
-    core.bd
-      .insert(sesiones)
-      .values({
-        id: sesionId,
+    const grupoId = await personas.grupoVigenteDe(personaId, aFechaDeCalendario(ahora))
+    core.bd.transaction((tx) => {
+      tx.insert(sesiones)
+        .values({
+          id: sesionId,
+          personaId,
+          identidadId,
+          hashDelSecreto: core.hash(secreto),
+          expiraEn: despuesDe(ahora, DURACION_DE_SESION),
+          revocadaEn: null,
+          elevadaHasta: null,
+          creadoEn: ahora,
+          actualizadoEn: ahora,
+        })
+        .run()
+      registrarEvento(
+        'sesion.iniciar',
         personaId,
-        identidadId,
-        hashDelSecreto: core.hash(secreto),
-        expiraEn: despuesDe(ahora, DURACION_DE_SESION),
-        revocadaEn: null,
-        elevadaHasta: null,
-        creadoEn: ahora,
-        actualizadoEn: ahora,
-      })
-      .run()
+        personaId,
+        { proveedor, plataforma },
+        'exitoso',
+        tx,
+        grupoId,
+      )
+    })
     return { secreto, sesionId }
   }
 
@@ -283,6 +296,7 @@ export function crearServicioDeAuth(
     detalles: Record<string, string | number | boolean | null>,
     resultado: 'exitoso' | 'rechazado' = 'exitoso',
     ejecutor?: EjecutorDeAuditoria,
+    grupoId?: string | null,
   ): void {
     core.auditoria.registrar(
       {
@@ -291,6 +305,7 @@ export function crearServicioDeAuth(
         accion: tipo,
         resultado,
         elevado: tipo === 'sesion.elevar' || tipo === 'sudo.escritura',
+        grupoId,
         objetivoPersonaId,
         resumen: detalles,
       },
@@ -326,7 +341,7 @@ export function crearServicioDeAuth(
     },
 
     async completarLogin(datos) {
-      const { proveedor, subject } = await resolverSubject(datos)
+      const { proveedor, plataforma, subject } = await resolverSubject(datos)
       const identidad = core.bd
         .select({ id: identidadesExternas.id, personaId: identidadesExternas.personaId })
         .from(identidadesExternas)
@@ -339,9 +354,10 @@ export function crearServicioDeAuth(
         )
         .get()
       if (!identidad || !(await personas.personaExiste(identidad.personaId))) {
+        registrarEvento('sesion.iniciar', null, null, { proveedor, plataforma }, 'rechazado')
         throw new IdentidadNoVinculada()
       }
-      return crearSesion(identidad.id, identidad.personaId)
+      return crearSesion(identidad.id, identidad.personaId, proveedor, plataforma)
     },
 
     async vincularProveedor(personaId, datos) {
@@ -499,7 +515,7 @@ export function crearServicioDeAuth(
         throw new InvitacionInvalida('venció, ya se usó o no existe')
       }
 
-      const { proveedor, subject } = await resolverSubject(datos)
+      const { proveedor, plataforma, subject } = await resolverSubject(datos)
       const enUso = core.bd
         .select({ id: identidadesExternas.id })
         .from(identidadesExternas)
@@ -557,7 +573,7 @@ export function crearServicioDeAuth(
           proveedor,
         },
       )
-      return crearSesion(identidadId, invitacion.personaId)
+      return crearSesion(identidadId, invitacion.personaId, proveedor, plataforma)
     },
 
     async consumirRecuperacion(secreto, datos) {
@@ -589,7 +605,7 @@ export function crearServicioDeAuth(
         throw new InvitacionInvalida('venció, ya se usó o no existe')
       }
 
-      let identidad: { proveedor: ProveedorDeIdentidad; subject: string }
+      let identidad: { proveedor: ProveedorDeIdentidad; plataforma: Plataforma; subject: string }
       try {
         identidad = await resolverSubject(datos)
       } catch (error) {
@@ -602,7 +618,7 @@ export function crearServicioDeAuth(
         )
         throw error
       }
-      const { proveedor, subject } = identidad
+      const { proveedor, plataforma, subject } = identidad
       if (proveedor !== invitacion.proveedorAReemplazar) {
         registrarEvento(
           'invitacion.recuperacion.consumir',
@@ -700,7 +716,7 @@ export function crearServicioDeAuth(
         throw new InvitacionInvalida('venció, ya se usó o no existe')
       }
 
-      return crearSesion(identidadId, invitacion.personaId)
+      return crearSesion(identidadId, invitacion.personaId, proveedor, plataforma)
     },
 
     async elevarSesion(sesionId, datos) {
@@ -867,6 +883,7 @@ export function crearServicioDeAuth(
         .get()
       if (!sesion) return
       const ahora = core.reloj.ahora()
+      const grupoId = await personas.grupoVigenteDe(sesion.personaId, aFechaDeCalendario(ahora))
       core.bd.transaction((tx) => {
         tx.update(sesiones)
           .set({ revocadaEn: ahora, actualizadoEn: ahora })
@@ -879,6 +896,7 @@ export function crearServicioDeAuth(
           { sesionId },
           'exitoso',
           tx,
+          grupoId,
         )
       })
     },
