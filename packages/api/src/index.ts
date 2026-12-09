@@ -14,11 +14,22 @@ export type { ParticionDelCache } from './cache'
 export { almacenPorPersona, useParticionDelCache } from './cache'
 export type { Distrito, Grupo } from './estructura'
 export { useDistritos, useGrupo } from './estructura'
+export {
+  useCrearEvento,
+  useCrearPermisoDeEvento,
+  useEmitirActa,
+  useEventos,
+  useParticipacionesDeEvento,
+  useRegistrarAviso,
+} from './eventos'
 export type {
   AmbitoDeRol,
+  DatosDelActaFragment,
+  EventosCompartidosQuery,
   MedioDePago,
   PermisosQuery,
   Rol,
+  SedeDeSalidaInput,
   TipoDeCargo,
 } from './generated/graphql'
 export {

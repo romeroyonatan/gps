@@ -10,6 +10,10 @@ const HORA = new Date('1970-01-01T00:00:00Z')
 const permiso: Permiso = {
   id: 'permiso_1',
   grupoId: 'grupo_1',
+  participacionId: null,
+  revisionDelEvento: null,
+  responsableGeneral: null,
+  recorrido: null,
   estado: 'emitido',
   lugar: 'Estancia La Paz',
   direccion: 'Ruta 9 km 500',

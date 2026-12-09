@@ -124,6 +124,9 @@ export function Estructura() {
   return (
     <>
       <Titulo>Estructura</Titulo>
+      <Link href="/eventos" className={BOTON_SECUNDARIO}>
+        Eventos
+      </Link>
 
       {isPending && <Cargando>Consultando la estructura…</Cargando>}
       {error && <Falla>No se pudo consultar la estructura: {error.message}</Falla>}

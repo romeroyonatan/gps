@@ -1,0 +1,1 @@
+ALTER TABLE `participaciones_de_evento` ADD `retirado_en` integer;

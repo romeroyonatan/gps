@@ -4,6 +4,7 @@ import {
   useActor,
   useAgregarParticipante,
   useAnularPermiso,
+  useElegirResponsable,
   useElegirUnidades,
   useEmitirPermiso,
   useFirmarEnApp,
@@ -37,6 +38,7 @@ import * as ImagePicker from 'expo-image-picker'
 import { useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { Alert, Linking, Pressable, Text, View } from 'react-native'
+import { Actas } from '../../../../componentes/Actas'
 import { PadDeFirma } from '../../../../componentes/PadDeFirma'
 import {
   AccionAlMargen,
@@ -54,6 +56,23 @@ import {
 } from '../../../../src/ui'
 
 type Permiso = PermisosQuery['permisos'][number]
+
+function Nomina({ titulo, personas }: { titulo: string; personas: Permiso['nominaVigente'] }) {
+  const [abierta, abrir] = useState(false)
+  return (
+    <View>
+      <BotonSecundario onPress={() => abrir(!abierta)}>
+        {titulo} ({personas.length})
+      </BotonSecundario>
+      {abierta &&
+        personas.map((p) => (
+          <Text key={p.personaId} className="text-ink">
+            {p.apellidos}, {p.nombres}
+          </Text>
+        ))}
+    </View>
+  )
+}
 
 /** Si alguna de las firmas que faltan es la de quien mira. Lo deciden las
  *  mismas funciones puras que corre el servidor, así "pendiente de tu firma"
@@ -92,6 +111,7 @@ function Armado(props: { permiso: Permiso; grupoId: string }) {
   const { grupo } = useGrupo(props.grupoId)
   const lista = usePersonasDelGrupo(props.grupoId)
   const elegirUnidades = useElegirUnidades()
+  const elegirResponsable = useElegirResponsable()
   const agregar = useAgregarParticipante()
   const quitar = useQuitarParticipante()
 
@@ -157,6 +177,21 @@ function Armado(props: { permiso: Permiso; grupoId: string }) {
           </Casilla>
         ))
       )}
+      <Text className="mt-3 text-label font-semibold text-ink">Responsable de la delegación</Text>
+      {puedenIr
+        .filter((persona) => puestos.has(persona.id) && persona.pertenencia.categoria === 'activo')
+        .map((persona) => (
+          <Casilla
+            key={persona.id}
+            marcada={props.permiso.responsableId === persona.id}
+            onCambiar={() =>
+              elegirResponsable.mutate({ permisoId: props.permiso.id, personaId: persona.id })
+            }
+          >
+            <Text className="text-sm text-ink">{nombreCompleto(persona)}</Text>
+          </Casilla>
+        ))}
+      {elegirResponsable.error && <Falla>{elegirResponsable.error.message}</Falla>}
     </View>
   )
 }
@@ -440,6 +475,41 @@ function Detalle(props: {
         </Text>
       )}
 
+      {permiso.responsableGeneral && (
+        <Text className="text-sm text-ink">
+          Responsable del evento: {permiso.responsableGeneral}
+        </Text>
+      )}
+      {permiso.estado !== 'borrador' && (
+        <View className="mt-4 gap-2">
+          <Text className="font-semibold text-ink">Datos vigentes</Text>
+          <Text className="text-ink">
+            {permiso.datosVigentes.lugar} · {permiso.datosVigentes.direccion},{' '}
+            {permiso.datosVigentes.localidad}, {permiso.datosVigentes.provincia}
+          </Text>
+          {permiso.datosVigentes.recorrido && (
+            <Text className="text-ink">Recorrido: {permiso.datosVigentes.recorrido}</Text>
+          )}
+          <Nomina titulo="Nómina vigente" personas={permiso.nominaVigente} />
+          <Nomina titulo="Nómina original" personas={permiso.emitidos} />
+          <Actas
+            actas={permiso.datosVigentes.actas}
+            {...(administra && permiso.estado === 'firmado'
+              ? {
+                  edicion: {
+                    ambito: 'permiso',
+                    recursoId: permiso.id,
+                    grupoId: props.grupoId,
+                    unidadIds: permiso.unidadIds,
+                    presentes: permiso.nominaVigente.map((p) => p.personaId),
+                    recorrido: permiso.datosVigentes.recorrido ?? null,
+                    ...(!permiso.participacionId ? { sede: permiso.datosVigentes } : {}),
+                  },
+                }
+              : {})}
+          />
+        </View>
+      )}
       {(permiso.estado === 'emitido' || permiso.estado === 'firmado') && (
         <Firmas
           permiso={permiso}

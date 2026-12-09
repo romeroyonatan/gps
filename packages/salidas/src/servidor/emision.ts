@@ -9,6 +9,7 @@ import { avisoDeAnticipacion } from '../dominio/anticipacion'
 import { firmantesRequeridos } from '../dominio/firmas'
 import type { Aviso, Permiso } from '../dominio/modelos'
 import { contenidoDelPermiso, puedeTransicionar, validarParticipantes } from '../dominio/permisos'
+import { eventoDeParticipacion, nominaVigente } from './actas'
 import type { crearOperacionesDeBorrador } from './borradores'
 import { PermisoInvalido, PermisoNoEditable } from './borradores'
 import { armarPdf } from './pdf'
@@ -38,7 +39,24 @@ export function crearOperacionesDeEmision(
       actor: Actor,
       permisoId: string,
     ): Promise<{ permiso: Permiso; avisos: readonly Aviso[] }> {
-      const permiso = borradores.exigirBorrador(permisoId)
+      const borrador = borradores.exigirBorrador(permisoId)
+      const comun = borrador.participacionId
+        ? eventoDeParticipacion(core, borrador.participacionId)
+        : null
+      const datosComunes = comun
+        ? {
+            lugar: comun.evento.lugar,
+            direccion: comun.evento.direccion,
+            localidad: comun.evento.localidad,
+            provincia: comun.evento.provincia,
+            recorrido: comun.evento.recorrido,
+            telefono: comun.evento.telefono,
+            responsableGeneral: comun.evento.responsableGeneral,
+            desde: comun.evento.desde,
+            hasta: comun.evento.hasta,
+          }
+        : {}
+      const permiso = { ...borrador, ...datosComunes }
 
       const elegidos = core.bd
         .select()
@@ -176,40 +194,59 @@ export function crearOperacionesDeEmision(
         recursoId: permisoId,
       })
 
-      core.bd.transaction((tx) => {
-        if (foto.length > 0) {
-          tx.insert(participantesEmitidos)
-            .values(foto.map((uno) => ({ ...uno, creadoEn: ahora })))
+      try {
+        core.bd.transaction((tx) => {
+          if (
+            borrador.participacionId &&
+            comun &&
+            eventoDeParticipacion(core, borrador.participacionId).revision !== comun.revision
+          ) {
+            throw new PermisoNoEditable(
+              'El evento cambió mientras se emitía el permiso. Revisalo y volvé a emitir.',
+            )
+          }
+          if (borradores.permisoDe(permisoId).estado !== 'borrador') {
+            throw new PermisoNoEditable('El permiso ya no está en borrador.')
+          }
+          if (foto.length > 0) {
+            tx.insert(participantesEmitidos)
+              .values(foto.map((uno) => ({ ...uno, creadoEn: ahora })))
+              .run()
+          }
+          tx.update(permisos)
+            .set({
+              ...datosComunes,
+              revisionDelEvento: comun?.revision ?? null,
+              estado: 'emitido',
+              pdfId: guardado.id,
+              hashDelPdf: guardado.sha256,
+              hashDelContenido: huella,
+              actualizadoEn: ahora,
+            })
+            .where(eq(permisos.id, permisoId))
             .run()
-        }
-        tx.update(permisos)
-          .set({
-            estado: 'emitido',
-            pdfId: guardado.id,
-            hashDelPdf: guardado.sha256,
-            hashDelContenido: huella,
-            actualizadoEn: ahora,
-          })
-          .where(eq(permisos.id, permisoId))
-          .run()
-        core.auditoria.registrar(
-          {
-            actorPersonaId: actor.personaId,
-            modulo: 'salidas',
-            accion: 'emitirPermiso',
-            elevado: actor.estaElevado,
-            grupoId: permiso.grupoId,
-            entidadTipo: 'permiso',
-            entidadId: permisoId,
-            resumen: {
-              anioDeExpediente,
-              numeroDeExpediente,
-              participantes: foto.length,
+          core.auditoria.registrar(
+            {
+              actorPersonaId: actor.personaId,
+              modulo: 'salidas',
+              accion: 'emitirPermiso',
+              elevado: actor.estaElevado,
+              grupoId: permiso.grupoId,
+              entidadTipo: 'permiso',
+              entidadId: permisoId,
+              resumen: {
+                anioDeExpediente,
+                numeroDeExpediente,
+                participantes: foto.length,
+              },
             },
-          },
-          tx,
-        )
-      })
+            tx,
+          )
+        })
+      } catch (error) {
+        await archivos.eliminar(guardado.id, 'salidas', permisoId)
+        throw error
+      }
 
       const aviso = avisoDeAnticipacion(aFechaDeCalendario(ahora), permiso.desde)
       return { permiso: borradores.permisoDe(permisoId), avisos: aviso ? [aviso] : [] }
@@ -248,8 +285,13 @@ export function crearOperacionesDeEmision(
      *  permiso que recuerda de cual salio. */
     async reEmitir(actor: Actor, permisoId: string): Promise<Permiso> {
       const anulado = borradores.permisoDe(permisoId)
-      if (anulado.estado !== 'anulado' || anulado.pdfId === null) {
-        throw new PermisoNoEditable('Solo se re-emite un permiso emitido y anulado.')
+      if (
+        anulado.estado !== 'anulado' ||
+        (anulado.pdfId === null && anulado.participacionId === null)
+      ) {
+        throw new PermisoNoEditable(
+          'Solo se re-emite un permiso anulado que haya sido emitido o esté vinculado a un evento.',
+        )
       }
       if (
         core.bd
@@ -272,16 +314,15 @@ export function crearOperacionesDeEmision(
         hashDelPdf: null,
         hashDelContenido: null,
         reemplazaA: anulado.id,
+        revisionDelEvento: null,
         creadoEn: ahora,
         actualizadoEn: ahora,
       }
 
       const unidades = borradores.unidadesElegidas(permisoId)
-      const suyos = core.bd
-        .select()
-        .from(participantes)
-        .where(eq(participantes.permisoId, permisoId))
-        .all()
+      const suyos = anulado.pdfId
+        ? nominaVigente(core, permisoId).map(({ personaId, marca }) => ({ personaId, marca }))
+        : core.bd.select().from(participantes).where(eq(participantes.permisoId, permisoId)).all()
 
       core.bd.transaction((tx) => {
         tx.insert(permisos).values(nuevo).run()

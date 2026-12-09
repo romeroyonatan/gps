@@ -4,6 +4,7 @@ import { TIPOS_DE_CARGO, type TipoDeCargo } from '@gps/personas/dominio'
 import { type Adjunto, ESTADOS, type Estado, type Permiso } from '../dominio/modelos'
 import { numeroDeExpediente } from '../dominio/permisos'
 import type { EstadoDeFirma } from './firmas'
+import type { ServicioDeSalidas } from './servicio'
 
 export function registrarSchema(builder: Builder): void {
   const EstadoRef = builder.enumType('EstadoDePermiso', {
@@ -70,6 +71,28 @@ export function registrarSchema(builder: Builder): void {
     }),
   })
 
+  type Acta = Awaited<ReturnType<ServicioDeSalidas['emitirActa']>>
+  const ActaRef = builder.objectRef<Acta>('ActaDeSalida').implement({
+    fields: (t) => ({
+      id: t.exposeID('id'),
+      revision: t.exposeInt('revision'),
+      ambito: t.exposeString('ambito'),
+      fecha: t.string({ resolve: (acta) => acta.creadoEn.toISOString() }),
+      url: t.string({ resolve: (acta) => `/archivos/${acta.archivoId}` }),
+    }),
+  })
+  const VigenteRef = builder
+    .objectRef<Awaited<ReturnType<ServicioDeSalidas['datosVigentes']>>>('DatosVigentesDeSalida')
+    .implement({
+      fields: (t) => ({
+        lugar: t.string({ resolve: ({ permiso }) => permiso.lugar }),
+        direccion: t.string({ resolve: ({ permiso }) => permiso.direccion }),
+        localidad: t.string({ resolve: ({ permiso }) => permiso.localidad }),
+        provincia: t.string({ resolve: ({ permiso }) => permiso.provincia }),
+        recorrido: t.string({ nullable: true, resolve: ({ permiso }) => permiso.recorrido }),
+        actas: t.field({ type: [ActaRef], resolve: ({ historial }) => historial }),
+      }),
+    })
   const PermisoRef = builder.objectRef<Permiso>('Permiso').implement({
     description: 'Un permiso de salida: lo que un grupo presenta para salir o acampar.',
     fields: (t) => ({
@@ -84,6 +107,19 @@ export function registrarSchema(builder: Builder): void {
       comoSeViaja: t.exposeString('comoSeViaja', { nullable: true }),
       responsableId: t.exposeID('responsableId', { nullable: true }),
       telefono: t.exposeString('telefono'),
+      recorrido: t.exposeString('recorrido', { nullable: true }),
+      participacionId: t.exposeID('participacionId', { nullable: true }),
+      responsableGeneral: t.exposeString('responsableGeneral', { nullable: true }),
+      datosVigentes: t.field({
+        type: VigenteRef,
+        resolve: (permiso, _args, ctx) => ctx.salidas.datosVigentes(alcanceDe(ctx), permiso.id),
+      }),
+      nominaVigente: t.field({
+        type: [EmitidoRef],
+        resolve: async (permiso, _args, ctx) => [
+          ...(await ctx.salidas.listarNominaVigente(alcanceDe(ctx), permiso.id)),
+        ],
+      }),
       expediente: t.string({
         description: 'El número de la serie: SAL-2026-0147. Null mientras sea borrador.',
         nullable: true,
@@ -197,6 +233,7 @@ export function registrarSchema(builder: Builder): void {
         desde: t.arg.string({ required: true }),
         hasta: t.arg.string({ required: true }),
         comoSeViaja: t.arg.string(),
+        recorrido: t.arg.string(),
       },
       resolve: async (_padre, args, contexto) =>
         await contexto.salidas.crearPermiso(alcanceDe(contexto), String(args.grupoId), {
@@ -208,6 +245,149 @@ export function registrarSchema(builder: Builder): void {
           desde: args.desde,
           hasta: args.hasta,
           comoSeViaja: args.comoSeViaja ?? null,
+          recorrido: args.recorrido ?? null,
+        }),
+    }),
+  )
+
+  type Evento = Awaited<ReturnType<ServicioDeSalidas['crearEvento']>> & { actas?: Acta[] }
+  const EventoRef = builder.objectRef<Evento>('EventoCompartido').implement({
+    fields: (t) => ({
+      id: t.exposeID('id'),
+      distritoId: t.exposeID('distritoId', { nullable: true }),
+      nombre: t.exposeString('nombre'),
+      lugar: t.exposeString('lugar'),
+      direccion: t.exposeString('direccion'),
+      localidad: t.exposeString('localidad'),
+      provincia: t.exposeString('provincia'),
+      telefono: t.exposeString('telefono'),
+      responsableGeneral: t.exposeString('responsableGeneral'),
+      actas: t.field({ type: [ActaRef], resolve: (evento) => evento.actas ?? [] }),
+      desde: t.exposeString('desde'),
+      hasta: t.exposeString('hasta'),
+      recorrido: t.exposeString('recorrido', { nullable: true }),
+    }),
+  })
+  const ParticipacionRef = builder
+    .objectRef<Awaited<ReturnType<ServicioDeSalidas['estadoDeParticipaciones']>>[number]>(
+      'ParticipacionDeEvento',
+    )
+    .implement({
+      fields: (t) => ({
+        id: t.exposeID('id'),
+        grupoId: t.exposeID('grupoId'),
+        va: t.boolean({ resolve: ({ retiradoEn }) => retiradoEn === null }),
+        permisoFirmado: t.exposeBoolean('permisoFirmado'),
+      }),
+    })
+  const SedeInput = builder.inputType('SedeDeSalidaInput', {
+    fields: (t) => ({
+      lugar: t.string({ required: true }),
+      direccion: t.string({ required: true }),
+      localidad: t.string({ required: true }),
+      provincia: t.string({ required: true }),
+    }),
+  })
+  const AmbitoActa = enumCompartido(
+    builder,
+    'AmbitoDeActa',
+    ['evento', 'permiso'] as const,
+    'Recurso al que pertenece el acta.',
+  )
+  builder.queryField('eventosCompartidos', (t) =>
+    t.field({
+      type: [EventoRef],
+      resolve: (_padre, _args, ctx) => ctx.salidas.listarEventos(alcanceDe(ctx)),
+    }),
+  )
+  builder.queryField('participacionesDeEvento', (t) =>
+    t.field({
+      type: [ParticipacionRef],
+      args: { eventoId: t.arg.id({ required: true }), grupoId: t.arg.id() },
+      resolve: (_padre, args, ctx) =>
+        ctx.salidas.estadoDeParticipaciones(
+          alcanceDe(ctx),
+          String(args.eventoId),
+          args.grupoId == null ? undefined : String(args.grupoId),
+        ),
+    }),
+  )
+  builder.mutationField('crearEvento', (t) =>
+    t.field({
+      type: EventoRef,
+      args: {
+        distritoId: t.arg.id(),
+        sede: t.arg({ type: SedeInput, required: true }),
+        nombre: t.arg.string({ required: true }),
+        telefono: t.arg.string({ required: true }),
+        responsableGeneral: t.arg.string({ required: true }),
+        desde: t.arg.string({ required: true }),
+        hasta: t.arg.string({ required: true }),
+        recorrido: t.arg.string(),
+      },
+      resolve: (_padre, args, ctx) =>
+        ctx.salidas.crearEvento(alcanceDe(ctx), {
+          ...args.sede,
+          nombre: args.nombre,
+          distritoId: args.distritoId == null ? null : String(args.distritoId),
+          telefono: args.telefono,
+          responsableGeneral: args.responsableGeneral,
+          desde: args.desde,
+          hasta: args.hasta,
+          recorrido: args.recorrido ?? null,
+        }),
+    }),
+  )
+  builder.mutationField('registrarAviso', (t) =>
+    t.boolean({
+      args: {
+        eventoId: t.arg.id({ required: true }),
+        grupoId: t.arg.id({ required: true }),
+        va: t.arg.boolean({ required: true }),
+      },
+      resolve: async (_padre, args, ctx) => {
+        await ctx.salidas.registrarAviso(
+          alcanceDe(ctx),
+          String(args.eventoId),
+          String(args.grupoId),
+          args.va,
+        )
+        return true
+      },
+    }),
+  )
+  builder.mutationField('crearPermisoDeEvento', (t) =>
+    t.field({
+      type: PermisoRef,
+      args: {
+        grupoId: t.arg.id({ required: true }),
+        participacionId: t.arg.id({ required: true }),
+        comoSeViaja: t.arg.string(),
+      },
+      resolve: (_padre, args, ctx) =>
+        ctx.salidas.crearPermisoDeEvento(
+          alcanceDe(ctx),
+          String(args.grupoId),
+          String(args.participacionId),
+          args.comoSeViaja,
+        ),
+    }),
+  )
+  builder.mutationField('emitirActa', (t) =>
+    t.field({
+      type: ActaRef,
+      args: {
+        ambito: t.arg({ type: AmbitoActa, required: true }),
+        recursoId: t.arg.id({ required: true }),
+        sede: t.arg({ type: SedeInput }),
+        recorrido: t.arg.string(),
+        personaIds: t.arg.idList(),
+      },
+      resolve: (_padre, args, ctx) =>
+        ctx.salidas.emitirActa(alcanceDe(ctx), args.ambito, String(args.recursoId), {
+          ...(args.sede ? { sede: args.sede } : {}),
+          ...(args.recorrido !== undefined ? { recorrido: args.recorrido } : {}),
+          ...(args.personaIds ? { personaIds: args.personaIds.map(String) } : {}),
         }),
     }),
   )

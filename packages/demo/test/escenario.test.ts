@@ -178,6 +178,126 @@ describe('sembrarEscenario', () => {
     ).toBe(1)
   })
 
+  test('dos grupos comparten el acta del evento y solo uno incorpora gente', async () => {
+    const ctx = montarContexto()
+    await sembrarEscenario(ctx, HORA)
+    const hoy = aFechaDeCalendario(HORA)
+    const grupos = (await ctx.estructura.listarDistritos(alcanceSinLimites())).flatMap((d) =>
+      d.grupos.map((grupo) => ({ ...grupo, distritoId: d.id })),
+    )
+    const autoridad = (await ctx.personas.ocupantesDelCargo('jefeScoutDiocesano', null, hoy))[0]
+    if (!autoridad) throw new Error('Falta la jefatura diocesana')
+    const organizador = await ctx.estructura.expandirAlcance({
+      personaId: autoridad.id,
+      esAdministradorDesignado: false,
+      estaElevado: false,
+      roles: [{ rol: 'jefeScoutDiocesano', ambito: { tipo: 'diocesis', id: null } }],
+    })
+    const evento = await ctx.salidas.crearEvento(organizador, {
+      nombre: 'Encuentro de la diócesis',
+      lugar: 'Camping',
+      direccion: 'Ruta 9',
+      localidad: 'San Jorge',
+      provincia: 'Buenos Aires',
+      telefono: '5550100',
+      responsableGeneral: 'Responsable general',
+      desde: hoy,
+      hasta: hoy,
+    })
+
+    async function participar(numero: number) {
+      const grupo = grupos.find((uno) => uno.numero === numero)
+      if (!grupo) throw new Error(`Falta el grupo ${numero}`)
+      const actores = await Promise.all(
+        (['jefeDeGrupo', 'director', 'comisionadoDeDistrito'] as const).map(async (cargo) => {
+          const distrital = cargo === 'comisionadoDeDistrito'
+          const id = distrital ? grupo.distritoId : grupo.id
+          const titular = (await ctx.personas.ocupantesDelCargo(cargo, id, hoy))[0]
+          if (!titular) throw new Error(`Falta ${cargo} del grupo ${numero}`)
+          return {
+            cargo,
+            alcance: await ctx.estructura.expandirAlcance({
+              personaId: titular.id,
+              esAdministradorDesignado: false,
+              estaElevado: false,
+              roles: [
+                {
+                  rol: cargo === 'director' ? 'directorDeGrupo' : cargo,
+                  ambito: { tipo: distrital ? 'distrito' : 'grupo', id },
+                },
+              ],
+            }),
+          }
+        }),
+      )
+      const jefatura = actores[0]?.alcance
+      if (!jefatura) throw new Error('Falta la jefatura')
+      const aviso = await ctx.salidas.registrarAviso(jefatura, evento.id, grupo.id, true)
+      if (!aviso) throw new Error('Falta el aviso')
+      const permiso = await ctx.salidas.crearPermisoDeEvento(jefatura, grupo.id, aviso.id)
+      await ctx.salidas.elegirUnidades(
+        jefatura,
+        permiso.id,
+        grupo.unidades.map(({ id }) => id),
+      )
+      const participantes = await ctx.salidas.listarParticipantes(jefatura, permiso.id)
+      const dirigente = participantes.find(({ marca }) => marca === 'dirigente')
+      if (!dirigente) throw new Error(`Falta un dirigente del grupo ${numero}`)
+      await ctx.salidas.elegirResponsable(jefatura, permiso.id, dirigente.personaId)
+      const incorporable = participantes.find(({ marca }) => marca === 'beneficiario')
+      if (incorporable)
+        await ctx.salidas.quitarParticipante(jefatura, permiso.id, incorporable.personaId)
+      await ctx.salidas.emitir(jefatura, permiso.id)
+      for (const { cargo, alcance } of actores) {
+        await ctx.salidas.firmarEnApp(alcance, permiso.id, cargo, {
+          trazos: [
+            [
+              [0.2, 0.2],
+              [0.6, 0.6],
+            ],
+          ],
+        })
+      }
+      return { jefatura, permiso, incorporable }
+    }
+
+    const primero = await participar(42)
+    const segundo = await participar(7)
+    expect(
+      (await ctx.salidas.estadoDeParticipaciones(organizador, evento.id)).map(
+        ({ permisoFirmado }) => permisoFirmado,
+      ),
+    ).toEqual([true, true])
+    const comun = await ctx.salidas.emitirActa(organizador, 'evento', evento.id, {
+      sede: {
+        lugar: 'Nueva sede',
+        direccion: 'Ruta 10',
+        localidad: 'San Jorge',
+        provincia: 'Buenos Aires',
+      },
+    })
+    const personaId = primero.incorporable?.personaId
+    if (!personaId) throw new Error('Falta una persona por incorporar')
+    const privada = await ctx.salidas.emitirActa(primero.jefatura, 'permiso', primero.permiso.id, {
+      personaIds: [personaId],
+    })
+    for (const { jefatura, permiso } of [primero, segundo]) {
+      const vigente = await ctx.salidas.datosVigentes(jefatura, permiso.id)
+      expect(vigente.permiso.lugar).toBe('Nueva sede')
+      expect(vigente.historial[0]?.archivoId).toBe(comun.archivoId)
+      expect(await ctx.salidas.puedeVerArchivosDe(comun.id, jefatura, comun.archivoId)).toBe(true)
+      expect((await ctx.salidas.obtenerPermiso(jefatura, permiso.id))?.lugar).toBe('Camping')
+      expect(
+        (await ctx.salidas.listarNominaVigente(jefatura, permiso.id)).some(
+          (p) => p.personaId === personaId,
+        ),
+      ).toBe(permiso.id === primero.permiso.id)
+    }
+    expect(
+      await ctx.salidas.puedeVerArchivosDe(privada.id, segundo.jefatura, privada.archivoId),
+    ).toBe(false)
+  })
+
   test('siembra el cargo de la diocesis, que no apunta a ninguna entidad', async () => {
     const contexto = montarContexto()
     await sembrarEscenario(contexto, HORA)

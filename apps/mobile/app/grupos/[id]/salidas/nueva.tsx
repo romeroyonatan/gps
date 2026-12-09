@@ -23,6 +23,7 @@ export default function Pantalla() {
     desde: hoy,
     hasta: hoy,
     comoSeViaja: '',
+    recorrido: '',
   })
   const crear = useCrearPermiso()
   const actor = useActor()
@@ -131,6 +132,15 @@ export default function Pantalla() {
             placeholder="Opcional"
             value={datos.comoSeViaja}
             onChangeText={(comoSeViaja) => setDatos({ ...datos, comoSeViaja })}
+          />
+        </Campo>
+
+        <Campo etiqueta="Recorrido (opcional)">
+          <TextInput
+            accessibilityLabel="Recorrido (opcional)"
+            value={datos.recorrido}
+            onChangeText={(recorrido) => setDatos({ ...datos, recorrido })}
+            className={CAMPO}
           />
         </Campo>
 

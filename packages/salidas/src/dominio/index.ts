@@ -37,6 +37,7 @@ export {
   puedeAdministrarPermisosDelGrupo,
   puedeFirmarComo,
   puedeFirmarEnLaApp,
+  puedeOrganizar,
   puedeVerPermisoDelGrupo,
 } from './politicas'
 export { deserializar, estaVacio, serializar, type Trazos } from './trazos'

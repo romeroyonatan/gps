@@ -61,8 +61,8 @@ export async function componer(
   // `archivos` no puede depender de sus dueños -seria un ciclo-, asi que los
   // dueños se registran aca, cuando sus servicios ya existen. Un archivo cuyo
   // modulo no este en este registro no se entrega.
-  autorizadores.salidas = (recursoId, alcance) =>
-    contexto.salidas.puedeVerArchivosDe(recursoId, alcance)
+  autorizadores.salidas = (recursoId, alcance, archivoId) =>
+    contexto.salidas.puedeVerArchivosDe(recursoId, alcance, archivoId)
   const esquema = componerEsquema(builder, ordenados)
 
   // La base del demo es siempre nueva y en memoria (ver leerRutaDeBd), asi que

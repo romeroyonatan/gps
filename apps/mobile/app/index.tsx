@@ -6,6 +6,7 @@ import { Link } from 'expo-router'
 import { useState } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import {
+  Accion,
   BotonSecundario,
   CAMPO,
   Cargando,
@@ -121,6 +122,7 @@ export default function Pantalla() {
       {/* En el teléfono el directorio es la portada, así que se lleva el
             enlace a Tesorería: no hay barra lateral donde ponerlo. */}
       <Titulo enlace={{ texto: 'Tesorería', href: '/tesoreria' }}>Estructura</Titulo>
+      <Accion href="/eventos">Eventos</Accion>
 
       {isPending && <Cargando>Consultando la estructura…</Cargando>}
       {error && <Falla>No se pudo consultar la estructura: {error.message}</Falla>}

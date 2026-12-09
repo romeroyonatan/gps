@@ -28,6 +28,7 @@ import { ConfiguracionDeCuotas } from './pantallas/ConfiguracionDeCuotas'
 import { CuentaDeGrupo } from './pantallas/CuentaDeGrupo'
 import { Enlace } from './pantallas/Enlace'
 import { Estructura } from './pantallas/Estructura'
+import { Eventos } from './pantallas/Eventos'
 import { Grupo } from './pantallas/Grupo'
 import { ElegirRol, Ingreso } from './pantallas/Ingreso'
 import { Mas } from './pantallas/Mas'
@@ -130,6 +131,12 @@ const TAREAS = [
     ],
   },
   {
+    texto: 'Eventos',
+    solo: 'columna',
+    a: (id: string) => `/grupos/${id}/eventos`,
+    trazos: ['M4 6h16v14H4zM4 10h16M8 4v4m8-4v4'],
+  },
+  {
     texto: 'Auditoría',
     solo: 'columna',
     a: (id: string) => `/grupos/${id}/auditoria`,
@@ -155,7 +162,11 @@ const tareasDelGrupo = (grupoId: string, actor: Actor): readonly Tarea[] =>
       solo: 'solo' in tarea ? tarea.solo : undefined,
       tambien:
         tarea.texto === 'Más'
-          ? [`/grupos/${grupoId}/plantel`, `/grupos/${grupoId}/auditoria`]
+          ? [
+              `/grupos/${grupoId}/plantel`,
+              `/grupos/${grupoId}/auditoria`,
+              `/grupos/${grupoId}/eventos`,
+            ]
           : undefined,
     }),
   )
@@ -252,6 +263,8 @@ function Rutas() {
   return (
     <Switch>
       <Route path="/" component={Estructura} />
+      <Route path="/eventos">{() => <Eventos />}</Route>
+      <Route path="/grupos/:id/eventos">{({ id }) => <Eventos grupoId={id} />}</Route>
       <Route path="/tesoreria/grupos/:id/pago">
         {(params) => <RegistrarPago grupoId={params.id} />}
       </Route>
