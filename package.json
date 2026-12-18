@@ -17,7 +17,8 @@
     "schema": "bun run --filter backend schema",
     "dev": "bun --watch services/backend/src/index.ts",
     "demo": "ENTORNO=demo bun --watch services/backend/src/index.ts",
-    "admin": "bun run --filter backend admin"
+    "admin": "bun run --filter backend admin",
+    "importar-brujula": "bun services/backend/scripts/importar-brujula.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.10",

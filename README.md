@@ -54,6 +54,32 @@ apuntar la API a la IP de la red local.
 
     EXPO_PUBLIC_API_URL=http://192.168.1.81:3000/graphql bunx expo run:ios --device
 
+## Importar un backup de Brújula
+
+El directorio de entrada debe contener `estructura.txt` (la composición de la
+asociación) y los CSV del export por grupo. Pasá la fecha del backup, no la de hoy:
+
+```sh
+bun run importar-brujula /ruta/backup 2026-12-12                 # simulación, sin escritura
+bun run importar-brujula /ruta/backup 2026-12-12 "$HOME/gps-importado"
+BD="$HOME/gps-importado/gps.db" bun run dev                      # no usar el entorno demo
+```
+
+El destino debe ser un directorio nuevo, preferentemente fuera del repo. Contiene
+`gps.db`, creada con las migraciones de GPS, y `reporte.json`. El reporte vincula los
+IDs importados a un archivo y número de registro (encabezado = 1, un campo con
+saltos de línea sigue siendo parte del mismo registro) y enumera los pendientes.
+No compartir ni versionar el backup, la base o el reporte.
+
+Esta primera carga toma las altas del bloque de distritos y grupos numerados
+verificado en Brújula. No asigna los grupos de Testing, Inactivos, E/F o del
+Equipo Diocesano sin un número y distrito válidos. Reconstruye unidades sin
+nombre propio por rama y sexo de unidad. Las pertenencias empiezan en la fecha
+observada (la del backup): `Fecha Ingreso` no prueba desde cuándo la persona está
+**en esa unidad**. Las bajas sin fecha quedan en el respaldo, y las licencias y
+conflictos quedan fuera del padrón hasta revisión. No se crean cargos, accesos,
+permisos ni historia inferida; activar a las autoridades es un paso separado.
+
 ## Verificar
 
     bun run check                # lint, tipos y tests

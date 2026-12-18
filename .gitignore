@@ -19,5 +19,8 @@ apps/mobile/android/
 *.db-shm
 *.db-wal
 
+# exports de Brújula: contienen datos personales
+/BackupAdiscaLomas.*/
+
 # los archivos subidos en desarrollo (ARCHIVOS_DIR por omisión)
 /archivos/
