@@ -2,15 +2,14 @@ import {
   useActor,
   useAsignarCargo,
   useIntegrarEquipo,
-  useInvitar,
   usePersonasDelGrupo,
   useRevocarCargo,
   useRevocarIntegranteDeEquipo,
 } from '@gps/api'
 import { aFechaDeCalendario } from '@gps/core/fechas'
 import { estaVigente, nombreCompleto, puedeAdministrarPlantelDeGrupo } from '@gps/personas/dominio'
-import { useState } from 'react'
-import { Aviso, Cargando, Etiqueta, Falla, Nota, Titulo, Volver } from '../ui'
+import { EnlaceDeActivacion } from '../componentes/EnlaceDeActivacion'
+import { Cargando, Etiqueta, Falla, Nota, Titulo, Volver } from '../ui'
 
 /** Lo que esta pantalla administra: la jefatura del grupo y su Secretaría.
  *  Los demás cargos se cargan al dar de alta a la persona; acá están los dos
@@ -22,59 +21,6 @@ const SECRETARIA = 'secretaria'
  *  null explícito. Es la misma regla de siempre: las dos puntas inclusivas. */
 const vigente = (periodo: { desde: string; hasta?: string | null }, hoy: Date) =>
   estaVigente({ desde: periodo.desde, hasta: periodo.hasta ?? null }, hoy)
-
-/** El enlace de activación o recuperación, para compartir a mano.
- *
- *  Se muestra una sola vez: del secreto el servidor sólo guarda el hash, así
- *  que si se pierde hay que emitir otro. Share API donde existe -es lo que
- *  abre WhatsApp directo- y copiar donde no. */
-function Enlace(props: { personaId: string; nombre: string }) {
-  const invitar = useInvitar()
-  // El servidor devuelve una ruta relativa cuando no tiene configurado su
-  // origen público -el demo, por ejemplo-. Un enlace relativo no sirve para
-  // mandar por WhatsApp, y el origen lo sabe el cliente.
-  const devuelta = invitar.data?.invitar.url ?? null
-  const url = devuelta?.startsWith('/') ? `${window.location.origin}${devuelta}` : devuelta
-  const [copiado, setCopiado] = useState(false)
-
-  const compartir = async () => {
-    if (!url) return
-    const texto = `Activá tu acceso a GPS: ${url}`
-    if (navigator.share) {
-      await navigator.share({ text: texto }).catch(() => {})
-      return
-    }
-    await navigator.clipboard.writeText(url)
-    setCopiado(true)
-  }
-
-  if (!url) {
-    return (
-      <button
-        type="button"
-        onClick={() => invitar.mutate({ personaId: props.personaId, tipo: 'activacion' })}
-        disabled={invitar.isPending}
-        className="min-h-9 text-label font-medium text-ink-muted hover:text-ink disabled:opacity-40"
-      >
-        {invitar.isPending ? 'Generando…' : 'Generar enlace de acceso'}
-      </button>
-    )
-  }
-
-  return (
-    <Aviso>
-      Este enlace le da acceso a {props.nombre} y se ve una sola vez. Vence en siete días.
-      <span className="mt-1.5 block break-all">{url}</span>
-      <button
-        type="button"
-        onClick={compartir}
-        className="mt-2 block min-h-9 font-semibold underline"
-      >
-        {copiado ? 'Copiado' : 'Compartir'}
-      </button>
-    </Aviso>
-  )
-}
 
 export function Plantel(props: { grupoId: string }) {
   const { data, isPending, error } = usePersonasDelGrupo(props.grupoId)
@@ -194,7 +140,7 @@ export function Plantel(props: { grupoId: string }) {
                 )}
               </div>
 
-              {puede && <Enlace personaId={persona.id} nombre={persona.nombres} />}
+              {puede && <EnlaceDeActivacion personaId={persona.id} nombre={persona.nombres} />}
             </li>
           )
         })}

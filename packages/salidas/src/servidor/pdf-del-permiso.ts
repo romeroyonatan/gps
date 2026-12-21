@@ -28,10 +28,12 @@ export async function armarPdfDelPermiso(
     throw new PermisoNoEditable('Este permiso todavia no tiene PDF: emitilo primero.')
   }
 
-  const grupo = await estructura.obtenerGrupo(permiso.grupoId)
-  if (!grupo) throw new PermisoNoEditable('El grupo del permiso ya no esta abierto.')
+  const grupoAbierto = await estructura.obtenerGrupo(permiso.grupoId)
+  const grupo =
+    grupoAbierto ?? (await estructura.listarGrupos()).find((uno) => uno.id === permiso.grupoId)
+  if (!grupo) throw new PermisoNoEditable('El grupo del permiso no existe.')
 
-  const unidadesPorId = new Map(grupo.unidades.map((unidad) => [unidad.id, unidad]))
+  const unidadesPorId = new Map((grupoAbierto?.unidades ?? []).map((unidad) => [unidad.id, unidad]))
   const estados = await firmas.estadoDeLasFirmas(permisoId)
 
   // Un escaneo puede respaldar varias firmas; se baja una sola vez y se anexa
@@ -52,6 +54,12 @@ export async function armarPdfDelPermiso(
 
   const emitidos = await consultas.listarParticipantesEmitidos(permisoId)
   const unidades = borradores.unidadesElegidas(permisoId)
+  const nombresDeUnidades = grupoAbierto
+    ? unidades.map((id) => {
+        const unidad = unidadesPorId.get(id)
+        return unidad ? nombreDeLaUnidad(unidad) : id
+      })
+    : [...new Set(emitidos.map(({ unidad }) => unidad).filter((unidad) => unidad !== '-'))]
 
   // La huella se recalcula sobre lo que hay hoy y no se lee de la fila: si
   // alguien toco la base, el papel sale diciendo otra huella -y avisando-, que
@@ -63,10 +71,7 @@ export async function armarPdfDelPermiso(
     grupo,
     huella,
     alterado: permiso.hashDelContenido !== null && permiso.hashDelContenido !== huella,
-    unidades: unidades.map((id) => {
-      const unidad = unidadesPorId.get(id)
-      return unidad ? nombreDeLaUnidad(unidad) : id
-    }),
+    unidades: nombresDeUnidades,
     participantes: emitidos,
     responsable: emitidos.find((uno) => uno.personaId === permiso.responsableId) ?? null,
     firmas: estados.map((estado) => ({

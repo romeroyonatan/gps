@@ -38,6 +38,10 @@ ya está en todos lados. `gruposAbiertosEn` pasa a leer los períodos. Alternati
 derivar todo de una tabla de eventos de apertura y cierre, que obliga a recorrerla en cada
 consulta de lo abierto.
 
+Para reconstruir el escenario histórico, la siembra de `demo` puede dar una `fechaDeApertura`
+explícita al servicio privado de estructura. Sólo se admite en entorno `demo`, debe ser una
+fecha real no futura y no se expone por GraphQL; `creadoEn` sigue usando el reloj de Core.
+
 Se conserva la regla vigente: el día del cierre el grupo todavía cuenta como abierto. Las
 pertenencias, en cambio, terminan la víspera, así que ese día ya no hay gente para declarar.
 
@@ -101,6 +105,18 @@ grupo, que es el que va a quedar al emitirlo.
 **El reporte resuelve el distrito por fecha en `/dominio`.** `armarReporteDeCobranza` recibe el
 historial de distritos y busca el tramo de cada declaración y cada movimiento. El conteo de
 grupos de la diócesis sale de un conjunto de ids, no de sumar distritos.
+
+**La administración de estructura separa listas y formularios.** Estructura conserva el
+directorio. Crear distrito tiene pantalla propia y entrada secundaria; cada distrito abierto
+ofrece iniciar la creación de grupo con el distrito fijado y visible como contexto. Las
+pantallas de administración de distrito y grupo reúnen las correcciones y los pases de su
+entidad, fuera de las filas del directorio. La de grupo también permite emitir el enlace de
+activación para su jefatura vigente: no queda limitado al instante posterior a la puesta en
+marcha, así se puede generar si se omitió o venció el enlace inicial. Se comparte a mano;
+no se envía correo. En Unidades, abrir y renombrar también tienen pantalla propia; cerrar y
+reabrir siguen como acciones puntuales en la lista. Web y mobile conservan esta forma sin
+compartir markup. Se descarta expandir formularios dentro de listas: además de separar
+entidades, el alta de grupos es más frecuente que la de distritos.
 
 ## Risks / Trade-offs
 

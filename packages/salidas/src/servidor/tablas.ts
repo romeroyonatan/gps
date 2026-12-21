@@ -48,6 +48,7 @@ export const permisos = sqliteTable(
   {
     id: text('id').primaryKey(),
     grupoId: text('grupo_id').notNull(),
+    distritoId: text('distrito_id'),
     estado: text('estado').$type<Estado>().notNull(),
     lugar: text('lugar').notNull(),
     direccion: text('direccion').notNull(),

@@ -10,10 +10,14 @@ import {
 } from '@gps/api'
 import { puedeAuditarGrupo } from '@gps/auditoria/dominio'
 import type { Actor } from '@gps/core'
+import { puedeAdministrarUnidades } from '@gps/estructura/dominio'
 import { nombreCompleto } from '@gps/personas/dominio'
 import { puedeVerTesoreriaDeLaDiocesis } from '@gps/tesoreria/dominio'
 import { type ReactNode, useEffect, useRef } from 'react'
 import { Link, Route, Switch, useLocation, useRoute } from 'wouter'
+import { AbrirUnidad } from './pantallas/AbrirUnidad'
+import { AdministrarDistrito } from './pantallas/AdministrarDistrito'
+import { AdministrarGrupo } from './pantallas/AdministrarGrupo'
 import { Afiliacion } from './pantallas/Afiliacion'
 import { AltaDePersona } from './pantallas/AltaDePersona'
 import { Auditoria } from './pantallas/Auditoria'
@@ -25,6 +29,8 @@ import {
   useRolActivo,
 } from './pantallas/CambioDeRol'
 import { ConfiguracionDeCuotas } from './pantallas/ConfiguracionDeCuotas'
+import { CrearDistrito } from './pantallas/CrearDistrito'
+import { CrearGrupo } from './pantallas/CrearGrupo'
 import { CuentaDeGrupo } from './pantallas/CuentaDeGrupo'
 import { Enlace } from './pantallas/Enlace'
 import { Estructura } from './pantallas/Estructura'
@@ -39,11 +45,14 @@ import { NuevaSalida } from './pantallas/NuevaSalida'
 import { Pases } from './pantallas/Pases'
 import { CambioDeRama, EditarPersona, Persona } from './pantallas/Persona'
 import { Plantel } from './pantallas/Plantel'
+import { PuestaEnMarcha } from './pantallas/PuestaEnMarcha'
 import { RegistrarPago } from './pantallas/RegistrarPago'
+import { RenombrarUnidad } from './pantallas/RenombrarUnidad'
 import { Reportes } from './pantallas/Reportes'
 import { Salida } from './pantallas/Salida'
 import { Salidas } from './pantallas/Salidas'
 import { Tesoreria } from './pantallas/Tesoreria'
+import { Unidades } from './pantallas/Unidades'
 import { Icono } from './ui'
 
 /** La salida. Vive en la cabecera y no en la hoja de roles porque quien tiene
@@ -93,9 +102,9 @@ interface Tarea {
 
 /** Las tareas del grupo, en el mismo orden en los dos lugares donde se
  *  dibujan: al costado en pantalla grande, abajo en el teléfono. Los iconos
- *  son de una sola pieza cada uno; no vale la pena una librería para cinco.
- *  El teléfono tiene lugar para cinco destinos: Plantel y Auditoría van
- *  debajo de Más, y la columna de escritorio los lista directo. */
+ *  son de una sola pieza cada uno; no vale la pena una librería. El teléfono
+ *  tiene lugar para cinco destinos: Plantel, Unidades y Auditoría van debajo
+ *  de Más, y la columna de escritorio los lista directo. */
 const TAREAS = [
   {
     texto: 'Principal',
@@ -119,6 +128,12 @@ const TAREAS = [
       'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z',
       'M12 6.5v11M14.6 9.6A2.7 2.7 0 0 0 12 8.2c-1.4 0-2.5.8-2.5 1.9s1.1 1.9 2.5 1.9 2.5.8 2.5 1.9-1.1 1.9-2.5 1.9a2.7 2.7 0 0 1-2.6-1.4',
     ],
+  },
+  {
+    texto: 'Unidades',
+    solo: 'columna',
+    a: (id: string) => `/grupos/${id}/unidades`,
+    trazos: ['M4 6h16M4 12h16M4 18h16', 'M7 6v.01M7 12v.01M7 18v.01'],
   },
   {
     texto: 'Plantel',
@@ -151,25 +166,28 @@ const TAREAS = [
 ] as const
 
 const tareasDelGrupo = (grupoId: string, actor: Actor): readonly Tarea[] =>
-  TAREAS.filter((tarea) => tarea.texto !== 'Auditoría' || puedeAuditarGrupo(actor, grupoId)).map(
-    (tarea) => ({
-      texto: tarea.texto,
-      href: tarea.a(grupoId),
-      trazos: tarea.trazos,
-      // "Principal" es la raíz del grupo: sin esto quedaría encendida en todas
-      // las demás, que cuelgan de ella.
-      exacta: tarea.texto === 'Principal',
-      solo: 'solo' in tarea ? tarea.solo : undefined,
-      tambien:
-        tarea.texto === 'Más'
-          ? [
-              `/grupos/${grupoId}/plantel`,
-              `/grupos/${grupoId}/auditoria`,
-              `/grupos/${grupoId}/eventos`,
-            ]
-          : undefined,
-    }),
-  )
+  TAREAS.filter(
+    (tarea) =>
+      (tarea.texto !== 'Auditoría' || puedeAuditarGrupo(actor, grupoId)) &&
+      (tarea.texto !== 'Unidades' || puedeAdministrarUnidades(actor, grupoId)),
+  ).map((tarea) => ({
+    texto: tarea.texto,
+    href: tarea.a(grupoId),
+    trazos: tarea.trazos,
+    // "Principal" es la raíz del grupo: sin esto quedaría encendida en todas
+    // las demás, que cuelgan de ella.
+    exacta: tarea.texto === 'Principal',
+    solo: 'solo' in tarea ? tarea.solo : undefined,
+    tambien:
+      tarea.texto === 'Más'
+        ? [
+            `/grupos/${grupoId}/plantel`,
+            `/grupos/${grupoId}/unidades`,
+            `/grupos/${grupoId}/auditoria`,
+            `/grupos/${grupoId}/eventos`,
+          ]
+        : undefined,
+  }))
 
 /** Las tareas de Tesorería diocesana, que no manda sobre ningún grupo y por
  *  eso no tenía menú. La solapa "Pagos" del mockup no está: un pago se carga
@@ -263,6 +281,16 @@ function Rutas() {
   return (
     <Switch>
       <Route path="/" component={Estructura} />
+      <Route path="/estructura/distritos/nuevo" component={CrearDistrito} />
+      <Route path="/estructura/distritos/:distritoId/grupos/nuevo">
+        {(params) => <CrearGrupo distritoId={params.distritoId} />}
+      </Route>
+      <Route path="/estructura/distritos/:distritoId/administrar">
+        {(params) => <AdministrarDistrito distritoId={params.distritoId} />}
+      </Route>
+      <Route path="/estructura/grupos/:grupoId/administrar">
+        {(params) => <AdministrarGrupo grupoId={params.grupoId} />}
+      </Route>
       <Route path="/eventos">{() => <Eventos />}</Route>
       <Route path="/grupos/:id/eventos">{({ id }) => <Eventos grupoId={id} />}</Route>
       <Route path="/tesoreria/grupos/:id/pago">
@@ -296,6 +324,16 @@ function Rutas() {
       </Route>
       <Route path="/grupos/:id/salidas">{(params) => <Salidas grupoId={params.id} />}</Route>
       <Route path="/grupos/:id/plantel">{(params) => <Plantel grupoId={params.id} />}</Route>
+      <Route path="/grupos/:id/puesta-en-marcha">
+        {(params) => <PuestaEnMarcha grupoId={params.id} />}
+      </Route>
+      <Route path="/grupos/:id/unidades/nueva">
+        {(params) => <AbrirUnidad grupoId={params.id} />}
+      </Route>
+      <Route path="/grupos/:id/unidades/renombrar/:unidadId">
+        {(params) => <RenombrarUnidad grupoId={params.id} unidadId={params.unidadId} />}
+      </Route>
+      <Route path="/grupos/:id/unidades">{(params) => <Unidades grupoId={params.id} />}</Route>
       <Route path="/grupos/:id/auditoria">{(params) => <Auditoria grupoId={params.id} />}</Route>
       <Route path="/grupos/:id/mas">{(params) => <Mas grupoId={params.id} />}</Route>
       <Route path="/auditoria">{() => <Auditoria />}</Route>

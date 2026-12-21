@@ -3,6 +3,12 @@ import type { TipoDeCargo } from './cargos'
 import type { Categoria } from './categorias'
 import type { Persona } from './modelos'
 
+declare module '@gps/core' {
+  interface Eventos {
+    PertenenciasTerminadas: { readonly personaIds: readonly string[]; readonly fecha: string }
+  }
+}
+
 /** Una persona con el grupo al que pertenecia un dia dado. Lleva la Persona
  *  entera y no solo el id porque quien pregunta -afiliacion- guarda una
  *  fotografia: nombre y documento tal como estaban ese dia. */

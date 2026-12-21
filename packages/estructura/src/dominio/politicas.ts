@@ -1,4 +1,5 @@
-import type { AccesoAlModulo } from '@gps/core'
+import type { AccesoAlModulo, Actor } from '@gps/core'
+import { tieneRol } from '@gps/core/roles'
 
 /** El organigrama lo necesita cualquiera que tenga alguna funcion vigente:
  *  sin distrito, grupo y unidad no se puede ni listar personas ni declarar una
@@ -16,4 +17,14 @@ export const accesoAlModulo: AccesoAlModulo = {
     'administracionDiocesana',
     'tesoreriaDiocesana',
   ],
+}
+
+export function puedeAdministrarEstructura(actor: Actor): boolean {
+  return actor.estaElevado || tieneRol(actor, ['administracionDiocesana'], 'diocesis', null)
+}
+
+export function puedeAdministrarUnidades(actor: Actor, grupoId: string): boolean {
+  return (
+    actor.estaElevado || tieneRol(actor, ['jefeDeGrupo', 'secretariaDeGrupo'], 'grupo', grupoId)
+  )
 }

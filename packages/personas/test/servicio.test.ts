@@ -25,8 +25,11 @@ import {
   crearServicioDePersonas,
   DatosInvalidos,
   DocumentoDuplicado,
+  GrupoConJefatura,
   GrupoInexistente,
+  PersonaDeOtroGrupo,
   type ServicioDePersonas,
+  UnidadConPersonas,
 } from '../src/servidor/servicio'
 
 const HORA = new Date('1970-01-01T00:00:00Z')
@@ -72,6 +75,15 @@ function estructuraFalsa(grupos: readonly GrupoConUnidades[] = [GRUPO]): Estruct
     obtenerGrupo: async (id) => grupos.find((grupo) => grupo.id === id) ?? null,
     listarGrupos: async () => grupos,
     listarDistritosSinGrupos: async () => [],
+    historialDeDistritosDeGrupos: async () => [],
+    abrirUnidadParaPuestaEnMarcha: async (_alcance, datos) => ({
+      ...datos,
+      id: 'unidad_de_puesta_en_marcha',
+      cerradaEn: null,
+      creadoEn: HORA,
+      actualizadoEn: HORA,
+    }),
+    cerrarUnidad: async () => {},
     distritoEstaAbierto: async (id) => DISTRITOS_ABIERTOS.has(id),
     // Personas no usa gruposAbiertosEn: se implementa solo para satisfacer la
     // interfaz. Los GrupoConUnidades de este archivo tienen cerradoEn: null.
@@ -94,19 +106,25 @@ function montarConBd(
   reloj: Reloj = { ahora: () => HORA },
   estructura: Estructura = estructuraFalsa(),
   alRegistrarAuditoria?: (evento: DatosDeAuditoria) => void,
-): { servicio: ServicioDePersonas; bd: Bd; eventos: DatosDeAuditoria[] } {
+): {
+  servicio: ServicioDePersonas
+  bd: Bd
+  eventos: DatosDeAuditoria[]
+  bus: Core['eventos']
+} {
   const base = new Database(':memory:')
   base.exec('PRAGMA foreign_keys = ON')
   const bd: Bd = drizzle(base)
 
   let contador = 0
   const eventos: DatosDeAuditoria[] = []
+  const bus = crearBusDeEventos()
   const core: Core = {
     config: { version: '0.0.0', entorno: 'prueba', puerto: 0 },
     logger: { info: () => {}, error: () => {} },
     reloj,
     bd,
-    eventos: crearBusDeEventos(),
+    eventos: bus,
     auditoria: {
       registrar: (evento) => {
         alRegistrarAuditoria?.(evento)
@@ -144,7 +162,7 @@ function montarConBd(
     registerSchema: () => {},
   }
   aplicarMigraciones(core, [modulo])
-  return { servicio: crearServicioDePersonas(core, estructura), bd, eventos }
+  return { servicio: crearServicioDePersonas(core, estructura), bd, eventos, bus }
 }
 
 function montar(
@@ -516,6 +534,110 @@ describe('crearPersona', () => {
   })
 })
 
+describe('ponerEnMarcha', () => {
+  const datos = {
+    grupoId: GRUPO.id,
+    rama: 'scouts' as const,
+    sexo: 'mixta' as const,
+    nombreDeUnidad: 'Tropa inicial',
+  }
+
+  test('abre la unidad, crea la ficha y la pertenencia activa, y nombra a la jefa', async () => {
+    const { servicio, eventos } = montarConBd()
+
+    const personaId = await servicio.ponerEnMarcha(alcanceSinLimites(), {
+      ...datos,
+      datosDePersona: valida,
+    })
+
+    const [persona] = await servicio.listarPersonas(alcanceSinLimites(), GRUPO.id)
+    expect(persona?.id).toBe(personaId)
+    expect(persona).toMatchObject({
+      tipoDeDocumento: 'dni',
+      numeroDeDocumento: '30111222',
+      pertenencia: {
+        categoria: 'activo',
+        unidadId: 'unidad_de_puesta_en_marcha',
+        desde: '1970-01-01',
+      },
+      cargos: [{ cargo: 'jefeDeGrupo', ambitoId: GRUPO.id, desde: '1970-01-01' }],
+    })
+    expect(eventos.find(({ accion }) => accion === 'ponerEnMarcha')).toMatchObject({
+      modulo: 'personas',
+      grupoId: GRUPO.id,
+      entidadTipo: 'persona',
+      objetivoPersonaId: persona?.id,
+      resumen: { unidadId: 'unidad_de_puesta_en_marcha', personaCreada: true },
+    })
+  })
+
+  test('reutiliza una persona registrada que ya no pertenece a ningún grupo', async () => {
+    const { servicio, bd } = montarConBd()
+    const registrada = await servicio.crearPersona(alcanceSinLimites(), valida, {
+      ...ingreso,
+      categoria: 'activo',
+      desde: '1969-03-01',
+    })
+    bd.run(sql`UPDATE pertenencias SET hasta = '1969-12-31' WHERE persona_id = ${registrada.id}`)
+
+    await servicio.ponerEnMarcha(alcanceSinLimites(), { ...datos, personaId: registrada.id })
+
+    const [persona] = await servicio.listarPersonas(alcanceSinLimites(), GRUPO.id)
+    expect(persona?.id).toBe(registrada.id)
+    expect(persona?.cargos.map(({ cargo }) => cargo)).toEqual(['jefeDeGrupo'])
+  })
+
+  test('rechaza a una persona que pertenece a otro grupo', async () => {
+    const { servicio, bd } = montarConBd()
+    const registrada = await servicio.crearPersona(alcanceSinLimites(), valida, ingreso)
+    bd.run(sql`UPDATE pertenencias SET grupo_id = 'grupo_2' WHERE persona_id = ${registrada.id}`)
+
+    await expect(
+      servicio.ponerEnMarcha(alcanceSinLimites(), { ...datos, personaId: registrada.id }),
+    ).rejects.toBeInstanceOf(PersonaDeOtroGrupo)
+  })
+
+  test('no duplica por documento y explica que la persona pertenece a otro grupo', async () => {
+    const { servicio, bd } = montarConBd()
+    const registrada = await servicio.crearPersona(alcanceSinLimites(), valida, ingreso)
+    bd.run(sql`UPDATE pertenencias SET grupo_id = 'grupo_2' WHERE persona_id = ${registrada.id}`)
+
+    await expect(
+      servicio.ponerEnMarcha(alcanceSinLimites(), { ...datos, datosDePersona: valida }),
+    ).rejects.toThrow('No la cargues de nuevo; corresponde pedir un pase entre grupos')
+
+    expect(await servicio.listarPersonas(alcanceSinLimites(), GRUPO.id)).toHaveLength(0)
+  })
+
+  test('rechaza un grupo que ya tiene jefatura vigente', async () => {
+    const servicio = montar()
+    const jefa = await servicio.crearPersona(alcanceSinLimites(), valida, {
+      ...ingreso,
+      categoria: 'activo',
+    })
+    await servicio.asignarCargo({
+      personaId: jefa.id,
+      cargo: 'jefeDeGrupo',
+      ambitoId: GRUPO.id,
+      desde: '1969-01-01',
+    })
+
+    await expect(
+      servicio.ponerEnMarcha(alcanceSinLimites(), { ...datos, datosDePersona: valida }),
+    ).rejects.toBeInstanceOf(GrupoConJefatura)
+  })
+
+  test('sólo Administración diocesana o la elevación pueden ponerlo en marcha', async () => {
+    const servicio = montar()
+    await expect(
+      servicio.ponerEnMarcha(alcanceDe(actor('jefeDeGrupo'), [GRUPO.id]), {
+        ...datos,
+        datosDePersona: valida,
+      }),
+    ).rejects.toBeInstanceOf(CambioDeAutoridadDenegado)
+  })
+})
+
 describe('miembrosActivos', () => {
   test('incluye a quien ya habia entrado y todavia no se fue', async () => {
     const servicio = montar()
@@ -553,6 +675,64 @@ describe('miembrosActivos', () => {
 })
 
 describe('funcionesVigentes', () => {
+  test('el cierre termina pertenencia, cargo y Secretaría una sola vez y conserva la historia', async () => {
+    const { servicio, bus, eventos } = montarConBd()
+    const persona = await servicio.crearPersona(alcanceSinLimites(), valida, {
+      ...ingreso,
+      categoria: 'activo',
+      unidadId: 'unidad_sco',
+      cargos: [{ cargo: 'jefeDeGrupo', hasta: null }],
+    })
+    await servicio.integrarEquipo(actor('jefeDeGrupo'), {
+      personaId: persona.id,
+      tipo: 'secretaria',
+      ambitoTipo: 'grupo',
+      ambitoId: 'grupo_1',
+      desde: '1969-03-01',
+    })
+    const pertenenciasPublicadas: { personaIds: readonly string[]; fecha: string }[] = []
+    let pertenenciaCerradaAlPublicar = false
+    bus.suscribir('PertenenciasTerminadas', async (evento) => {
+      pertenenciasPublicadas.push(evento)
+      pertenenciaCerradaAlPublicar = !(await servicio.miembrosActivos(evento.fecha)).some(
+        ({ persona: p }) => p.id === persona.id,
+      )
+    })
+
+    expect(await servicio.funcionesVigentes(persona.id, '1969-12-31')).toEqual([
+      { rol: 'dirigente', ambito: { tipo: 'grupo', id: 'grupo_1' } },
+      { rol: 'jefeDeGrupo', ambito: { tipo: 'grupo', id: 'grupo_1' } },
+      { rol: 'secretariaDeGrupo', ambito: { tipo: 'grupo', id: 'grupo_1' } },
+    ])
+
+    const cierre = { grupoId: 'grupo_1', fecha: '1970-01-01' }
+    await bus.publicar('GrupoCerrado', cierre)
+    await bus.publicar('GrupoCerrado', cierre)
+
+    expect(pertenenciasPublicadas).toEqual([{ personaIds: [persona.id], fecha: '1970-01-01' }])
+    expect(pertenenciaCerradaAlPublicar).toBe(true)
+    expect((await servicio.miembrosActivos('1969-12-31')).map(({ persona: p }) => p.id)).toContain(
+      persona.id,
+    )
+    expect(
+      (await servicio.miembrosActivos('1970-01-01')).map(({ persona: p }) => p.id),
+    ).not.toContain(persona.id)
+    expect(await servicio.funcionesVigentes(persona.id, '1969-12-31')).toHaveLength(3)
+    expect(await servicio.funcionesVigentes(persona.id, '1970-01-01')).toEqual([])
+
+    const auditoriasDeCierre = eventos.filter((evento) => evento.origenInterno === 'GrupoCerrado')
+    expect(auditoriasDeCierre).toHaveLength(1)
+    expect(auditoriasDeCierre[0]).toMatchObject({
+      actorPersonaId: null,
+      modulo: 'personas',
+      accion: 'terminarVinculosDelGrupo',
+      grupoId: 'grupo_1',
+      entidadTipo: 'grupo',
+      entidadId: 'grupo_1',
+      resumen: { pertenencias: 1, cargos: 1, secretarias: 1 },
+    })
+  })
+
   test('deriva pertenencia, cargo y equipo sin confiar en roles almacenados', async () => {
     const { servicio, bd } = montarConBd()
     await servicio.crearPersona(alcanceSinLimites(), valida, {
@@ -589,6 +769,46 @@ describe('funcionesVigentes', () => {
     expect(
       bd.all<{ cantidad: number }>(sql`SELECT count(*) AS cantidad FROM cargos`)[0]?.cantidad,
     ).toBe(1)
+  })
+})
+
+describe('cierre de distrito', () => {
+  test('termina la víspera el cargo de comisionado sin borrar la historia', async () => {
+    const { servicio, bus, eventos } = montarConBd()
+    const persona = await servicio.crearPersona(alcanceSinLimites(), valida, ingreso)
+    await servicio.asignarCargoComo(actorDiocesano('administracionDiocesana'), {
+      personaId: persona.id,
+      cargo: 'comisionadoDeDistrito',
+      ambitoId: 'distrito_1',
+      desde: '1969-03-01',
+    })
+
+    expect(await servicio.funcionesVigentes(persona.id, '1969-12-31')).toContainEqual({
+      rol: 'comisionadoDeDistrito',
+      ambito: { tipo: 'distrito', id: 'distrito_1' },
+    })
+    const cierre = { distritoId: 'distrito_1', fecha: '1970-01-01' }
+    await bus.publicar('DistritoCerrado', cierre)
+    await bus.publicar('DistritoCerrado', cierre)
+
+    expect(await servicio.funcionesVigentes(persona.id, '1969-12-31')).toContainEqual({
+      rol: 'comisionadoDeDistrito',
+      ambito: { tipo: 'distrito', id: 'distrito_1' },
+    })
+    expect(await servicio.funcionesVigentes(persona.id, '1970-01-01')).not.toContainEqual({
+      rol: 'comisionadoDeDistrito',
+      ambito: { tipo: 'distrito', id: 'distrito_1' },
+    })
+    const auditorias = eventos.filter((evento) => evento.origenInterno === 'DistritoCerrado')
+    expect(auditorias).toHaveLength(1)
+    expect(auditorias[0]).toMatchObject({
+      actorPersonaId: null,
+      modulo: 'personas',
+      accion: 'terminarCargoDeComisionado',
+      entidadTipo: 'distrito',
+      entidadId: 'distrito_1',
+      resumen: { cargos: 1, fecha: '1970-01-01' },
+    })
   })
 })
 
@@ -746,6 +966,53 @@ describe('administración de equipos diocesanos', () => {
 })
 
 describe('asignarCargo', () => {
+  test('un adherente del grupo puede recibir un cargo de grupo', async () => {
+    const servicio = montar()
+    const persona = await servicio.crearPersona(alcanceSinLimites(), valida, {
+      ...ingreso,
+      categoria: 'adherente',
+      unidadId: null,
+    })
+
+    const cargo = await servicio.asignarCargoComo(actor('secretariaDeGrupo'), {
+      personaId: persona.id,
+      cargo: 'director',
+      ambitoId: 'grupo_1',
+      desde: '1969-03-01',
+    })
+    expect(cargo).toMatchObject({ personaId: persona.id, cargo: 'director', ambitoId: 'grupo_1' })
+  })
+
+  test('rechaza el cargo si la persona pertenece a otro grupo', async () => {
+    const grupo2: GrupoConUnidades = {
+      ...GRUPO,
+      id: 'grupo_2',
+      numero: 43,
+      nombre: 'Otro grupo',
+      unidades: GRUPO.unidades.map((unidad) => ({
+        ...unidad,
+        id: `${unidad.id}_2`,
+        grupoId: 'grupo_2',
+      })),
+    }
+    const servicio = montar(undefined, estructuraFalsa([GRUPO, grupo2]))
+    const persona = await servicio.crearPersona(alcanceSinLimites(), valida, {
+      ...ingreso,
+      grupoId: 'grupo_2',
+      categoria: 'adherente',
+      unidadId: null,
+    })
+
+    await expect(
+      servicio.asignarCargoComo(actor('secretariaDeGrupo'), {
+        personaId: persona.id,
+        cargo: 'director',
+        ambitoId: 'grupo_1',
+        desde: '1969-03-01',
+      }),
+    ).rejects.toThrow(CargoInvalido)
+  })
+
   const montarConPersona = async () => {
     const servicio = montar()
     const persona = await servicio.crearPersona(alcanceSinLimites(), valida, ingreso)
@@ -1065,6 +1332,44 @@ describe('editarPersona', () => {
       }),
     ).rejects.toBeInstanceOf(DatosInvalidos)
     expect(eventos.some((uno) => uno.accion === 'editarPersona')).toBe(false)
+  })
+})
+
+describe('cerrarUnidad', () => {
+  test('cierra una unidad vacía en estructura', async () => {
+    const cierres: { grupoId: string; unidadId: string }[] = []
+    const estructura = {
+      ...estructuraFalsa(),
+      cerrarUnidad: async (_alcance: Alcance, grupoId: string, unidadId: string) => {
+        cierres.push({ grupoId, unidadId })
+      },
+    }
+    const servicio = montar(undefined, estructura)
+
+    await servicio.cerrarUnidad(
+      alcanceDe(actor('secretariaDeGrupo'), ['grupo_1']),
+      'grupo_1',
+      'unidad_lob',
+    )
+
+    expect(cierres).toEqual([{ grupoId: 'grupo_1', unidadId: 'unidad_lob' }])
+  })
+
+  test('rechaza una unidad con pertenencias vigentes antes de cerrarla', async () => {
+    const cierres: string[] = []
+    const estructura = {
+      ...estructuraFalsa(),
+      cerrarUnidad: async (_alcance: Alcance, _grupoId: string, unidadId: string) => {
+        cierres.push(unidadId)
+      },
+    }
+    const servicio = montar(undefined, estructura)
+    await servicio.crearPersona(alcanceSinLimites(), valida, ingreso)
+
+    await expect(
+      servicio.cerrarUnidad(alcanceDe(actor('jefeDeGrupo'), ['grupo_1']), 'grupo_1', 'unidad_lob'),
+    ).rejects.toThrow(UnidadConPersonas)
+    expect(cierres).toEqual([])
   })
 })
 

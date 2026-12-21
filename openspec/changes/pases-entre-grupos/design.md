@@ -21,7 +21,7 @@ Ver proposal.md — Why. Lo que condiciona el diseño:
 **Non-Goals:**
 - Pasar los cargos al grupo nuevo: el destino nombra los suyos.
 - Pases en lote, por ejemplo una patrulla entera.
-- Que el comisionado o Administración intervengan.
+- Que el comisionado o Administración intervengan en pases ordinarios. Administración sólo puede iniciar una solicitud como grupo destino durante la puesta en marcha sin jefatura; el grupo de origen conserva la aceptación o el rechazo.
 
 ## Decisions
 
@@ -30,6 +30,13 @@ persona, la pertenencia, la búsqueda, la función de terminar— es de `persona
 nuevo tendría que pedirle a `personas` que escriba por él. La tabla `solicitudes_de_pase`
 guarda la persona, el origen, el destino, quién inició, la unidad, el estado, la fecha de
 creación y quién y cuándo la resolvió.
+
+Durante la puesta en marcha, Administración puede iniciar como destino sólo si el grupo no
+tiene jefatura vigente y la solicitud es para designar a esa persona como primera jefatura.
+La aceptación sigue siendo exclusivamente del grupo de origen. Al concretarse el pase, la
+misma ficha queda en el grupo nuevo y Administración puede completar `ponerEnMarcha` sin
+crear otra pertenencia ni otra persona. Esta excepción no habilita a Administración a aceptar
+o rechazar pases.
 
 **«Vencida» se deriva de la fecha de creación, no se escribe.** Pendiente con 30 días o más
 es vencida, sin proceso programado, igual que en las notificaciones. Los estados escritos son

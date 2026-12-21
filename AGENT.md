@@ -344,16 +344,11 @@ La firma en papel **no se verifica**: quien sube el escaneo declara qué cargos 
 El respaldo es el escaneo, que va como página anexa del PDF. Registrar quién lo declaró
 sigue pendiente.
 
-Tampoco hay forma de abrir o cerrar una unidad desde las pantallas: el servicio de
-`estructura` tiene `abrirUnidad`, que usa el demo, pero ninguna mutation la expone, y
-`cerrarUnidad` no existe. Las dos llegan, auditadas, con la pantalla que las necesite. Y una unidad no se puede
-renombrar, así que los nombres por defecto que dejó la migración —"Tropa scout" a secas—
-sólo se corrigen sembrando de nuevo.
-
-Deuda conocida: **cerrar un grupo no cierra las pertenencias de su gente.** `estructura`
-no puede hacerlo porque la dependencia va al revés —no conoce a `personas`—, y ningún
-otro módulo lo hace tampoco. `afiliacion` la esquiva filtrando por `gruposAbiertosEn` al
-declarar, pero `listarPersonas` de un grupo cerrado sigue devolviendo gente.
+La pantalla `/grupos/:id/unidades` permite a jefatura y Secretaría abrir, renombrar,
+cerrar y reabrir unidades. Cerrar una unidad con pertenencias vigentes se rechaza; al
+cerrar un grupo, `GrupoCerrado` termina pertenencias, cargos y Secretaría, y cada unidad
+queda cerrada conservando su historia. La primera unidad del grupo se crea desde
+`Poner en marcha`; reabrir un grupo no reabre automáticamente sus unidades.
 
 También queda una deuda de paridad: mobile carga la salida con su dirección pero todavía
 no permite elegir al dirigente responsable, que sí se elige en la pantalla `Salida` de web.

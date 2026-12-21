@@ -12,8 +12,24 @@ export {
 } from './auth'
 export type { ParticionDelCache } from './cache'
 export { almacenPorPersona, useParticionDelCache } from './cache'
-export type { Distrito, Grupo } from './estructura'
-export { useDistritos, useGrupo } from './estructura'
+export type { Distrito, Grupo, Unidad } from './estructura'
+export {
+  useAbrirUnidad,
+  useCerrarDistrito,
+  useCerrarGrupo,
+  useCorregirDistrito,
+  useCorregirGrupo,
+  useCrearDistrito,
+  useCrearGrupo,
+  useDistritos,
+  useGrupo,
+  usePasarGrupoDeDistrito,
+  useReabrirDistrito,
+  useReabrirGrupo,
+  useReabrirUnidad,
+  useRenombrarUnidad,
+  useUnidadesCerradas,
+} from './estructura'
 export {
   useCrearEvento,
   useCrearPermisoDeEvento,
@@ -35,12 +51,14 @@ export type {
 export {
   useAsignarCargo,
   useCambiarDeUnidad,
+  useCerrarUnidad,
   useCrearPersona,
   useEditarPersona,
   useIntegrarEquipo,
   useJefesDeGrupos,
   usePersona,
   usePersonasDelGrupo,
+  usePonerEnMarcha,
   useRegistrarPases,
   useRevocarCargo,
   useRevocarIntegranteDeEquipo,

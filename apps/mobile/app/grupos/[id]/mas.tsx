@@ -1,5 +1,6 @@
 import { useActor } from '@gps/api'
 import { puedeAuditarGrupo } from '@gps/auditoria/dominio'
+import { puedeAdministrarUnidades } from '@gps/estructura/dominio'
 import { Link, useLocalSearchParams } from 'expo-router'
 import { Pressable, Text, View } from 'react-native'
 import { Chevron, FILA, Marco, Titulo } from '../../../src/ui'
@@ -15,6 +16,15 @@ export default function Pantalla() {
       detalle: 'Convocatorias de distrito y diócesis',
       href: `/grupos/${id}/eventos`,
     },
+    ...(actor && puedeAdministrarUnidades(actor, id)
+      ? [
+          {
+            texto: 'Unidades',
+            detalle: 'Abrir, cerrar, reabrir y renombrar',
+            href: `/grupos/${id}/unidades`,
+          },
+        ]
+      : []),
     { texto: 'Plantel', detalle: 'Jefatura y Secretaría del grupo', href: `/grupos/${id}/plantel` },
     ...(actor && puedeAuditarGrupo(actor, id)
       ? [

@@ -161,7 +161,12 @@ export function crearOperacionesDeEmision(
         )
         return siguiente
       })
-      const conExpediente = { ...permiso, anioDeExpediente, numeroDeExpediente }
+      const conExpediente = {
+        ...permiso,
+        distritoId: grupo.distritoId,
+        anioDeExpediente,
+        numeroDeExpediente,
+      }
 
       // La huella se calcula antes de dibujar: es de lo que el papel dice, no
       // de como quedo dibujado, y el PDF la imprime en el pie.
@@ -216,6 +221,7 @@ export function crearOperacionesDeEmision(
           tx.update(permisos)
             .set({
               ...datosComunes,
+              distritoId: grupo.distritoId,
               revisionDelEvento: comun?.revision ?? null,
               estado: 'emitido',
               pdfId: guardado.id,
@@ -308,6 +314,7 @@ export function crearOperacionesDeEmision(
         ...anulado,
         id: core.nuevoId('permiso'),
         estado: 'borrador',
+        distritoId: null,
         anioDeExpediente: null,
         numeroDeExpediente: null,
         pdfId: null,

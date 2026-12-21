@@ -68,6 +68,8 @@ flowchart LR
 
 Estructura y Archivos mantienen operaciones cortas en `servicio.ts`. Afiliación y Salidas separan casos de uso cohesivos. No hay una capa de repositorio obligatoria ni un archivo por método. Los enums compartidos de GraphQL usan `enumCompartido` en `@gps/core/graphql`. Así Estructura y Personas registran `Rama` una vez sin mover su catálogo a Core.
 
+Estructura guarda la historia en `periodos_de_distrito`, `periodos_de_grupo`, `periodos_de_unidad` y `distritos_de_grupo`. `cerradoEn` describe el estado actual; los períodos permiten saber cuándo existió cada entidad y en qué distrito estaba un grupo. Un cierre seguido de reapertura agrega un período, no borra el anterior. La consulta `gruposAbiertosEn(fecha)` usa esos períodos para conservar las declaraciones históricas de Afiliación.
+
 El linter prohíbe importar `*/servidor` desde las apps y desde otro módulo. `packages/demo` está exceptuado para la siembra. `@gps/core` no es un módulo de negocio. Los módulos reciben servicios ajenos por `createServices` o por el contexto de los resolvers.
 
 Todo `src/` de un módulo evita `bun:*`, `node:*` y lecturas de archivos. En `/servidor`, el reloj y los ids provienen de `Core`, nunca de la plataforma. Las migraciones importan SQL como texto con una extensión de Bun. Esa carga necesita adaptación para Metro antes de ejecutar módulos en el teléfono. Para crear un módulo, ver [crear un módulo](crear-un-modulo.md).
@@ -168,16 +170,27 @@ Ni las claves de sello ni la ruta de la base ni el directorio de archivos se exp
 
 Los imports `with { type: 'text' }` de los módulos dependen de Bun. Requieren una solución para Metro cuando exista `packages/local`. No hay base offline ni sincronización. La caché mobile no equivale a ejecutar los módulos localmente.
 
-## 9. Eventos entre módulos y cuentas corrientes
+## 9. Eventos entre módulos, cierres y cuentas corrientes
 
 ```mermaid
 flowchart LR
-    afiliacion["Afiliación · declaración confirmada"] -->|AfiliacionDeclarada| bus["Core.eventos · bus tipado, síncrono y en proceso"]
+    estructura["Estructura · cierre confirmado"] -->|GrupoCerrado| bus["Core.eventos · bus tipado, síncrono y en proceso"]
+    bus --> personas["Personas · termina vínculos"]
+    bus --> salidas["Salidas · anula permisos pendientes"]
+    personas -->|PertenenciasTerminadas| bus
+    bus --> auth["Auth · revoca invitaciones pendientes"]
+    estructura -->|DistritoCerrado| bus
+    bus -->|cierra cargo de comisionado| personas
+    afiliacion["Afiliación · declaración confirmada"] -->|AfiliacionDeclarada| bus
     bus --> tesoreria["Tesorería · cargo de afiliación"]
     pendientes["Generar deudas pendientes · reconciliación"] --> tesoreria
 ```
 
-Afiliación publica después del commit. Si falla el suscriptor o falta la cuota, la declaración queda guardada. La reconciliación manual crea el cargo pendiente de forma idempotente. No hay broker ni reintentos automáticos.
+Al cerrar un grupo, Estructura guarda el estado, cierra las unidades abiertas y registra el período dentro de una transacción. Después del commit publica `GrupoCerrado`: Personas termina en la víspera las pertenencias, los cargos del grupo y su Secretaría, y publica `PertenenciasTerminadas`; Auth revoca las invitaciones pendientes de quienes ya no conservan una función. Salidas anula los permisos que aún no están firmados. Cerrar un distrito exige que no tenga grupos abiertos y termina el cargo vigente de comisionado. Las reacciones internas son auditadas y no borran el historial.
+
+El bus espera a los suscriptores en el mismo proceso. Un fallo posterior al commit se registra en el log, no deshace el cierre; no hay broker ni reintentos automáticos. Los suscriptores evitan aplicar dos veces el mismo cierre.
+
+Afiliación publica después del commit. Si falla el suscriptor o falta la cuota, la declaración queda guardada. La reconciliación manual crea el cargo pendiente de forma idempotente.
 
 Tesorería guarda cuotas por período y movimientos inmutables: cargo positivo, pago negativo y anulación de pago positiva. Un saldo positivo es deuda. Uno negativo es saldo a favor. El cargo conserva cantidad y cuota aplicadas, aunque cambien después los datos de referencia. No hay imputación de pagos a cargos ni saldo mutable.
 

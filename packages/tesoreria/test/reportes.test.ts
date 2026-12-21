@@ -13,15 +13,15 @@ const DATOS: DatosDelReporte = {
     { id: 'd-norte', numero: 1, zona: 'Norte' },
     { id: 'd-sur', numero: 2, zona: 'Sur' },
   ],
-  grupos: [
-    { id: 'g7', distritoId: 'd-norte' },
-    { id: 'g12', distritoId: 'd-norte' },
-    { id: 'g31', distritoId: 'd-sur' },
+  historialDeDistritosDeGrupos: [
+    { grupoId: 'g7', distritoId: 'd-norte', desde: '2020-03-01', hasta: null },
+    { grupoId: 'g12', distritoId: 'd-norte', desde: '2020-03-01', hasta: null },
+    { grupoId: 'g31', distritoId: 'd-sur', desde: '2020-03-01', hasta: null },
   ],
   declaraciones: [
-    { grupoId: 'g7', periodo: 2026 },
-    { grupoId: 'g31', periodo: 2026 },
-    { grupoId: 'g12', periodo: 2025 },
+    { grupoId: 'g7', fecha: '2026-05-01', periodo: 2026 },
+    { grupoId: 'g31', fecha: '2026-05-02', periodo: 2026 },
+    { grupoId: 'g12', fecha: '2025-05-01', periodo: 2025 },
   ],
   movimientos: [
     // Facturado del período: dos cargos, 23 y 65 personas.
@@ -127,6 +127,7 @@ describe('cobranza por distrito', () => {
     expect(reporte.anterior.facturado).toBe(100000)
     expect(reporte.anterior.cobrado).toBe(40000)
     expect(reporte.anterior.declararon).toBe(1)
+    expect(reporte.anterior.grupos).toBe(3)
     expect(reporte.anterior.personasCobradas).toBe(10)
   })
 
@@ -135,6 +136,48 @@ describe('cobranza por distrito', () => {
     expect(vacio.totales.facturado).toBe(0)
     expect(vacio.totales.cobrado).toBe(0)
     expect(vacio.porDistrito.map((fila) => fila.deuda)).toEqual([0, 0])
+  })
+})
+
+describe('un grupo que cambia de distrito durante el período', () => {
+  const reporte = armarReporteDeCobranza(2026, {
+    distritos: [
+      { id: 'd-uno', numero: 1, zona: 'Norte' },
+      { id: 'd-tres', numero: 3, zona: 'Sur' },
+    ],
+    historialDeDistritosDeGrupos: [
+      { grupoId: 'g42', distritoId: 'd-uno', desde: '2026-03-01', hasta: '2026-05-31' },
+      { grupoId: 'g42', distritoId: 'd-tres', desde: '2026-06-01', hasta: null },
+    ],
+    declaraciones: [{ grupoId: 'g42', fecha: '2026-04-10', periodo: 2026 }],
+    movimientos: [
+      {
+        grupoId: 'g42',
+        tipo: 'pago',
+        importe: -100000,
+        periodo: null,
+        cantidad: null,
+        fecha: '2026-04-20',
+      },
+      {
+        grupoId: 'g42',
+        tipo: 'pago',
+        importe: -200000,
+        periodo: null,
+        cantidad: null,
+        fecha: '2026-06-20',
+      },
+    ],
+  })
+
+  test('atribuye cada pago y la declaración al distrito de la fecha', () => {
+    expect(reporte.porDistrito.map(({ cobrado }) => cobrado)).toEqual([100000, 200000])
+    expect(reporte.porDistrito.map(({ declararon }) => declararon)).toEqual([1, 0])
+  })
+
+  test('cuenta el grupo en ambas filas y una sola vez en el total', () => {
+    expect(reporte.porDistrito.map(({ grupos }) => grupos)).toEqual([1, 1])
+    expect(reporte.totales.grupos).toBe(1)
   })
 })
 

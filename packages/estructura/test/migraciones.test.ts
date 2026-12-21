@@ -71,7 +71,16 @@ describe('migraciones de estructura', () => {
     const nombres = bd
       .values<[string]>(sql`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`)
       .map(([nombre]) => nombre)
-    expect(nombres).toEqual(['distritos', 'grupos', 'migraciones', 'unidades'])
+    expect(nombres).toEqual([
+      'distritos',
+      'distritos_de_grupo',
+      'grupos',
+      'migraciones',
+      'periodos_de_distrito',
+      'periodos_de_grupo',
+      'periodos_de_unidad',
+      'unidades',
+    ])
   })
 
   test('un grupo no puede colgar de un distrito inexistente', () => {
@@ -124,11 +133,11 @@ describe('migraciones de estructura', () => {
     expect(() => insertarUnidad('u2', 'raiders', 'San Jorge')).not.toThrow()
   })
 
-  test('una unidad cerrada libera su nombre: el UNIQUE es solo entre las abiertas', () => {
+  test('una unidad cerrada conserva ocupado su nombre', () => {
     insertarDistrito()
     insertarGrupo('d1')
     insertarUnidad('u1', 'scouts', 'San Jorge', 0)
-    expect(() => insertarUnidad('u2', 'scouts', 'San Jorge')).not.toThrow()
+    expect(() => insertarUnidad('u2', 'scouts', 'San Jorge')).toThrow()
   })
 
   test('agrega la columna cerrado_en a distritos y a grupos', () => {
@@ -170,6 +179,92 @@ describe('migraciones de estructura', () => {
     ])
   })
 
+  test('siembra períodos e historia de distrito desde las filas existentes', () => {
+    const base = new Database(':memory:')
+    base.exec('PRAGMA foreign_keys = ON')
+    const vieja: Bd = drizzle(base)
+    aplicarMigraciones(coreDePrueba(vieja), [
+      { ...moduloFalso, migraciones: migraciones.slice(0, 5) },
+    ])
+
+    const creado = Date.parse('2022-03-15T12:00:00Z')
+    const cerrado = Date.parse('2024-11-02T12:00:00Z')
+    vieja.run(sql`INSERT INTO distritos VALUES ('d1', 1, 'Norte', ${creado}, ${creado}, NULL)`)
+    vieja.run(
+      sql`INSERT INTO grupos VALUES ('g-cerrado', 42, 'Cerrado', 'd1', ${creado}, ${cerrado}, ${cerrado})`,
+    )
+    vieja.run(
+      sql`INSERT INTO grupos VALUES ('g-abierto', 43, 'Abierto', 'd1', ${creado}, ${creado}, NULL)`,
+    )
+    vieja.run(
+      sql`INSERT INTO unidades VALUES ('u-cerrada', 'g-cerrado', 'scouts', 'mixta', 'Tropa', ${cerrado}, ${creado}, ${cerrado})`,
+    )
+    vieja.run(
+      sql`INSERT INTO unidades VALUES ('u-abierta', 'g-abierto', 'scouts', 'mixta', 'Tropa', NULL, ${creado}, ${creado})`,
+    )
+
+    aplicarMigraciones(coreDePrueba(vieja), [moduloFalso])
+
+    expect(
+      vieja.values<[string, string | null]>(
+        sql`SELECT desde, hasta FROM periodos_de_grupo WHERE grupo_id = 'g-cerrado'`,
+      ),
+    ).toEqual([['2022-03-15', '2024-11-02']])
+    expect(
+      vieja.values<[string, string | null]>(
+        sql`SELECT desde, hasta FROM periodos_de_grupo WHERE grupo_id = 'g-abierto'`,
+      ),
+    ).toEqual([['2022-03-15', null]])
+    expect(
+      vieja.values<[string, string | null]>(
+        sql`SELECT desde, hasta FROM periodos_de_unidad WHERE unidad_id = 'u-cerrada'`,
+      ),
+    ).toEqual([['2022-03-15', '2024-11-02']])
+    expect(
+      vieja.values<[string, string, string, string | null]>(
+        sql`SELECT grupo_id, distrito_id, desde, hasta FROM distritos_de_grupo WHERE grupo_id = 'g-cerrado'`,
+      ),
+    ).toEqual([['g-cerrado', 'd1', '2022-03-15', '2024-11-02']])
+  })
+
+  test('renombra unidades cerradas repetidas y ocupa el nombre en todo el historial', () => {
+    const base = new Database(':memory:')
+    base.exec('PRAGMA foreign_keys = ON')
+    const vieja: Bd = drizzle(base)
+    aplicarMigraciones(coreDePrueba(vieja), [
+      { ...moduloFalso, migraciones: migraciones.slice(0, 6) },
+    ])
+
+    const creado = Date.parse('2022-03-15T12:00:00Z')
+    const cerrado = Date.parse('2024-06-01T12:00:00Z')
+    vieja.run(sql`INSERT INTO distritos VALUES ('d1', 1, 'Norte', ${creado}, ${creado}, NULL)`)
+    vieja.run(sql`INSERT INTO grupos VALUES ('g1', 42, 'Grupo', 'd1', ${creado}, ${creado}, NULL)`)
+    for (const [id, cerradaEn] of [
+      ['u1', cerrado],
+      ['u2', cerrado],
+      ['u3', null],
+    ] as const) {
+      vieja.run(
+        sql`INSERT INTO unidades VALUES (${id}, 'g1', 'scouts', 'mixta', 'San Jorge', ${cerradaEn}, ${creado}, ${creado})`,
+      )
+    }
+
+    aplicarMigraciones(coreDePrueba(vieja), [moduloFalso])
+
+    expect(
+      vieja.values<[string, string]>(sql`SELECT id, nombre FROM unidades ORDER BY id`),
+    ).toEqual([
+      ['u1', 'San Jorge (2024)'],
+      ['u2', 'San Jorge (2024-2)'],
+      ['u3', 'San Jorge'],
+    ])
+    expect(() =>
+      vieja.run(
+        sql`INSERT INTO unidades VALUES ('u4', 'g1', 'scouts', 'mixta', 'San Jorge', NULL, ${creado}, ${creado})`,
+      ),
+    ).toThrow()
+  })
+
   test('aplica las migraciones del modulo', () => {
     const aplicadas = bd
       .values<[string]>(sql`SELECT nombre FROM migraciones ORDER BY nombre`)
@@ -179,7 +274,9 @@ describe('migraciones de estructura', () => {
       '0001_cierre',
       '0002_unidades',
       '0003_baja_ramas_del_grupo',
+      '0004_historia',
       '0004_tropa_scout_adultos',
+      '0005_nombres_unidad',
     ])
   })
 })

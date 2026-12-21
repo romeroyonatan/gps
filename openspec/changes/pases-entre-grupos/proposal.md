@@ -18,6 +18,7 @@ se enteraría del otro, y entre la baja y el alta la persona quedaría sin grupo
 - **Quien inicia puede cancelar y el otro grupo puede rechazar**, sin tocar nada de la
   persona.
 - **Vence a los 30 días.** Vencida, no se acepta: se inicia otra.
+- **Puesta en marcha**: si la primera jefatura que designa Administración ya pertenece a otro grupo, no se crea una ficha duplicada. Administración puede iniciar una solicitud de pase hacia el grupo nuevo; el grupo de origen debe aceptarla antes de que se complete la puesta en marcha con esa misma persona.
 - **Queda sin efecto** si al aceptar la persona ya no está en el grupo de origen o el destino
   cerró. Si sólo cerró la unidad elegida, el destino elige otra antes de concretar.
 - **Puede haber varias solicitudes por la misma persona**: la primera aceptada gana y las
@@ -45,6 +46,7 @@ se enteraría del otro, y entre la baja y el alta la persona quedaría sin grupo
   pertenencias; avisa con `notificaciones`, que suma a sus dependencias; reacciona a
   `GrupoCerrado` cancelando solicitudes.
 - `apps/web` y `apps/mobile`: pedir un pase desde la ficha de la persona y desde la Nómina por
-  documento, y la pantalla de la solicitud para aceptar, rechazar o cancelar.
+  documento, integrar la solicitud especial de primera jefatura con la puesta en marcha, y la
+  pantalla de la solicitud para aceptar, rechazar o cancelar.
 - `packages/demo`, `schema.gql`, `services/backend/src/auditoria.ts`, `CLAUDE.md`.
 - Depende de `administrar-estructura`, `ciclo-de-la-pertenencia` y `notificaciones`.

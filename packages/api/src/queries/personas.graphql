@@ -93,3 +93,19 @@ mutation CambiarDeUnidad($personaId: ID!, $unidadId: ID!, $desde: String!) {
 mutation RegistrarPases($grupoId: ID!, $fecha: String!, $pases: [Pase!]!) {
   registrarPases(grupoId: $grupoId, fecha: $fecha, pases: $pases)
 }
+
+mutation PonerEnMarcha(
+  $grupoId: ID!
+  $rama: Rama!
+  $sexo: SexoDeUnidad!
+  $nombreDeUnidad: String!
+  $datosDePersona: DatosDePersona!
+) {
+  ponerEnMarcha(
+    grupoId: $grupoId
+    rama: $rama
+    sexo: $sexo
+    nombreDeUnidad: $nombreDeUnidad
+    datosDePersona: $datosDePersona
+  )
+}

@@ -18,6 +18,7 @@ export type Estado = (typeof ESTADOS)[number]
 export interface Permiso extends Marcas {
   readonly id: string
   readonly grupoId: string
+  readonly distritoId: string | null
   readonly participacionId: string | null
   readonly revisionDelEvento: number | null
   readonly responsableGeneral: string | null

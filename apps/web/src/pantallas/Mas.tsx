@@ -1,5 +1,6 @@
 import { useActor } from '@gps/api'
 import { puedeAuditarGrupo } from '@gps/auditoria/dominio'
+import { puedeAdministrarUnidades } from '@gps/estructura/dominio'
 import { Link } from 'wouter'
 import { CHEVRON, Icono, Titulo } from '../ui'
 
@@ -14,6 +15,15 @@ export function Mas(props: { grupoId: string }) {
       detalle: 'Convocatorias de distrito y diócesis',
       href: `/grupos/${props.grupoId}/eventos`,
     },
+    ...(actor && puedeAdministrarUnidades(actor, props.grupoId)
+      ? [
+          {
+            texto: 'Unidades',
+            detalle: 'Abrir, cerrar, reabrir y renombrar',
+            href: `/grupos/${props.grupoId}/unidades`,
+          },
+        ]
+      : []),
     {
       texto: 'Plantel',
       detalle: 'Jefatura y Secretaría del grupo',

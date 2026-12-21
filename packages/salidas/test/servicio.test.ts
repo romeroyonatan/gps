@@ -470,6 +470,90 @@ describe('firma en papel y permiso firmado', () => {
   })
 })
 
+describe('distrito del permiso', () => {
+  test('conserva el comisionado del distrito de emisión aunque el grupo se mude después', async () => {
+    const { servicio, mundo } = montar()
+    const permiso = await permisoConGente(servicio)
+    await servicio.emitir(alcanceSinLimites(), permiso.id)
+    mundo.grupos = mundo.grupos.map((grupo) => ({ ...grupo, distritoId: 'distrito_3' }))
+    const comisionadoAnterior = {
+      ...alcanceDelFirmante('comisionadoDeDistrito'),
+      gruposVisibles: [],
+      distritosVisibles: ['distrito_1'],
+    }
+
+    expect((await servicio.obtenerPermiso(alcanceSinLimites(), permiso.id))?.distritoId).toBe(
+      'distrito_1',
+    )
+    const pendiente = (await servicio.estadoDeLasFirmas(comisionadoAnterior, permiso.id)).find(
+      ({ cargo }) => cargo === 'comisionadoDeDistrito',
+    )
+    expect(pendiente?.quien?.id).toBe('persona_comisionado')
+    await servicio.firmarEnApp(comisionadoAnterior, permiso.id, 'comisionadoDeDistrito', {
+      trazos: [[[0.1, 0.2] as const]],
+    })
+  })
+
+  test('un borrador emitido después del pase guarda el distrito nuevo', async () => {
+    const { servicio, mundo } = montar()
+    const permiso = await permisoConGente(servicio)
+    mundo.grupos = mundo.grupos.map((grupo) => ({ ...grupo, distritoId: 'distrito_3' }))
+    const comisionadoNuevo = persona('persona_comisionado_nuevo', 'Cruz')
+    mundo.cargos.set('comisionadoDeDistrito|distrito_3', [comisionadoNuevo])
+
+    await servicio.emitir(alcanceSinLimites(), permiso.id)
+
+    expect((await servicio.obtenerPermiso(alcanceSinLimites(), permiso.id))?.distritoId).toBe(
+      'distrito_3',
+    )
+    const pendiente = (await servicio.estadoDeLasFirmas(alcanceSinLimites(), permiso.id)).find(
+      ({ cargo }) => cargo === 'comisionadoDeDistrito',
+    )
+    expect(pendiente?.quien?.id).toBe(comisionadoNuevo.id)
+  })
+})
+
+describe('cierre de grupo', () => {
+  test('anula borradores y emitidos, conserva firmados y anulados', async () => {
+    const { servicio, core, eventos, cerrarGrupoEnPrueba } = montar()
+    const borrador = await permisoConGente(servicio)
+    const emitido = await permisoConGente(servicio)
+    await servicio.emitir(alcanceSinLimites(), emitido.id)
+    const firmado = await permisoConGente(servicio)
+    await servicio.emitir(alcanceSinLimites(), firmado.id)
+    const trazos = { trazos: [[[0.1, 0.2] as const]] }
+    await servicio.firmarEnApp(alcanceDelFirmante('jefeDeGrupo'), firmado.id, 'jefeDeGrupo', trazos)
+    await servicio.firmarEnApp(alcanceDelFirmante('director'), firmado.id, 'director', trazos)
+    await servicio.firmarEnApp(
+      alcanceDelFirmante('comisionadoDeDistrito'),
+      firmado.id,
+      'comisionadoDeDistrito',
+      trazos,
+    )
+    const anulado = await permisoConGente(servicio)
+    await servicio.anular(alcanceSinLimites(), anulado.id)
+
+    const cierre = { grupoId: GRUPO_ID, fecha: '1970-01-01' }
+    cerrarGrupoEnPrueba(GRUPO_ID)
+    await core.eventos.publicar('GrupoCerrado', cierre)
+    await core.eventos.publicar('GrupoCerrado', cierre)
+
+    const estados = await Promise.all(
+      [borrador, emitido, firmado, anulado].map(
+        async ({ id }) => (await servicio.obtenerPermiso(alcanceSinLimites(), id))?.estado,
+      ),
+    )
+    expect(estados).toEqual(['anulado', 'anulado', 'firmado', 'anulado'])
+    expect(await servicio.pdfDelPermiso(alcanceSinLimites(), firmado.id)).not.toHaveLength(0)
+    const auditorias = eventos.filter((evento) => evento.origenInterno === 'GrupoCerrado')
+    expect(auditorias).toHaveLength(2)
+    expect(auditorias.map(({ resumen }) => resumen?.estadoAnterior).sort()).toEqual([
+      'borrador',
+      'emitido',
+    ])
+  })
+})
+
 describe('anular y re-emitir', () => {
   test('un emitido se anula', async () => {
     const { servicio } = montar()

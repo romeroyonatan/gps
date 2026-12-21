@@ -195,6 +195,7 @@ type DetalleDeAuditoria {
 Un distrito de la diocesis, con sus grupos.
 """
 type Distrito {
+  cerrado: Boolean!
   grupos: [Grupo!]!
   id: ID!
   numero: Int!
@@ -311,6 +312,7 @@ type FuncionVigente {
 Un grupo scout y las unidades que tiene abiertas.
 """
 type Grupo {
+  cerrado: Boolean!
   id: ID!
   nombre: String!
   numero: Int!
@@ -382,6 +384,10 @@ type MovimientoDeTesoreria {
 }
 
 type Mutation {
+  """
+  Abre una unidad en un grupo administrado por la jefatura o Secretaría.
+  """
+  abrirUnidad(grupoId: ID!, nombre: String!, rama: Rama!, sexo: SexoDeUnidad!): Unidad!
   adjuntarAPermiso(archivoId: ID!, permisoId: ID!): Permiso!
   agregarParticipante(permisoId: ID!, personaId: ID!): Permiso!
   anularPago(pagoId: ID!): MovimientoDeTesoreria!
@@ -402,6 +408,8 @@ type Mutation {
   Pasa a un dirigente a otra unidad de su grupo desde una fecha, conservando el historial.
   """
   cambiarDeUnidad(desde: String!, personaId: ID!, unidadId: ID!): Boolean!
+  cerrarDistrito(distritoId: ID!): Boolean!
+  cerrarGrupo(grupoId: ID!): Boolean!
 
   """
   Revoca la sesión de este pedido. El cliente borra su secreto.
@@ -409,9 +417,17 @@ type Mutation {
   cerrarSesion: Boolean!
 
   """
+  Cierra una unidad sólo si no tiene personas con pertenencia vigente.
+  """
+  cerrarUnidad(grupoId: ID!, unidadId: ID!): Boolean!
+
+  """
   Ultimo paso: valida lo recibido y deja el archivo usable.
   """
   confirmarSubida(id: ID!): ID!
+  corregirDistrito(distritoId: ID!, zona: String!): Distrito!
+  corregirGrupo(grupoId: ID!, nombre: String!): Grupo!
+  crearDistrito(numero: Int!, zona: String!): Distrito!
   crearEvento(
     desde: String!
     distritoId: ID
@@ -422,6 +438,7 @@ type Mutation {
     sede: SedeDeSalidaInput!
     telefono: String!
   ): EventoCompartido!
+  crearGrupo(distritoId: ID!, nombre: String!, numero: Int!): Grupo!
   crearPermiso(
     comoSeViaja: String
     desde: String!
@@ -491,6 +508,19 @@ type Mutation {
     proveedorAReemplazar: ProveedorDeIdentidad
     tipo: TipoDeInvitacion!
   ): EnlaceDeInvitacion!
+  pasarGrupoDeDistrito(distritoId: ID!, grupoId: ID!): Grupo!
+
+  """
+  Abre la primera unidad y designa a la jefatura de un grupo sin jefe vigente.
+  """
+  ponerEnMarcha(
+    datosDePersona: DatosDePersona
+    grupoId: ID!
+    nombreDeUnidad: String!
+    personaId: ID
+    rama: Rama!
+    sexo: SexoDeUnidad!
+  ): ID!
 
   """
   Saca un adjunto y borra su archivo. No toca las firmas.
@@ -502,6 +532,13 @@ type Mutation {
   Crea un borrador nuevo con los datos de un permiso anulado.
   """
   reEmitirPermiso(permisoId: ID!): Permiso!
+  reabrirDistrito(distritoId: ID!): Distrito!
+  reabrirGrupo(grupoId: ID!): Grupo!
+
+  """
+  Reabre la misma unidad y conserva sus períodos anteriores.
+  """
+  reabrirUnidad(unidadId: ID!): Unidad!
   registrarAviso(eventoId: ID!, grupoId: ID!, va: Boolean!): Boolean!
   registrarPago(
     fecha: String!
@@ -516,6 +553,11 @@ type Mutation {
   Registra la ceremonia de pases de un grupo: varios beneficiarios cambian de unidad el mismo día.
   """
   registrarPases(fecha: String!, grupoId: ID!, pases: [Pase!]!): Boolean!
+
+  """
+  Cambia el nombre propio de una unidad sin alterar su rama, sexo ni gente.
+  """
+  renombrarUnidad(nombre: String!, unidadId: ID!): Unidad!
 
   """
   Saca a alguien de un cargo. El acceso se pierde en el pedido siguiente.
@@ -736,9 +778,9 @@ type Query {
   deudasPendientes: ResumenDeDeudasPendientes
 
   """
-  El arbol de la diocesis: distritos, sus grupos y sus unidades.
+  El árbol de la diócesis: distritos, sus grupos y sus unidades.
   """
-  distritos: [Distrito!]!
+  distritos(incluirCerrados: Boolean): [Distrito!]!
   eventosCompartidos: [EventoCompartido!]!
 
   """
@@ -783,6 +825,11 @@ type Query {
   Null si quien pregunta no es autoridad diocesana de Tesorería.
   """
   reporteDeCobranza(periodo: Int!): ReporteDeCobranza
+
+  """
+  Las unidades históricas de un grupo, para que su jefatura decida reabrirlas.
+  """
+  unidadesCerradas(grupoId: ID!): [Unidad!]!
 
   """
   Devuelve la version de esta instancia.

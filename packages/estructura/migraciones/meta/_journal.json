@@ -29,6 +29,20 @@
       "when": 1789764455344,
       "tag": "0003_baja_ramas_del_grupo",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796853775783,
+      "tag": "0004_historia",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796853913311,
+      "tag": "0005_nombres_unidad",
+      "breakpoints": true
     }
   ]
 }

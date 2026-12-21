@@ -1,15 +1,59 @@
 import { useQuery } from '@tanstack/react-query'
-import { DistritosDocument, type DistritosQuery } from './generated/graphql'
-import { useTransporte } from './proveedor'
+import {
+  AbrirUnidadDocument,
+  CerrarDistritoDocument,
+  CerrarGrupoDocument,
+  CorregirDistritoDocument,
+  CorregirGrupoDocument,
+  CrearDistritoDocument,
+  CrearGrupoDocument,
+  DistritosDocument,
+  type DistritosQuery,
+  PasarGrupoDeDistritoDocument,
+  ReabrirDistritoDocument,
+  ReabrirGrupoDocument,
+  ReabrirUnidadDocument,
+  RenombrarUnidadDocument,
+  UnidadesCerradasDocument,
+  type UnidadesCerradasQuery,
+} from './generated/graphql'
+import { useMutacion, useTransporte } from './proveedor'
 
 export type Distrito = DistritosQuery['distritos'][number]
 export type Grupo = Distrito['grupos'][number]
+export type Unidad = UnidadesCerradasQuery['unidadesCerradas'][number]
 
-export function useDistritos() {
+export function useDistritos(incluirCerrados = false) {
   const transporte = useTransporte()
   return useQuery({
-    queryKey: ['distritos'],
-    queryFn: () => transporte.ejecutar(DistritosDocument),
+    queryKey: ['distritos', incluirCerrados],
+    queryFn: () => transporte.ejecutar(DistritosDocument, { incluirCerrados }),
+  })
+}
+
+export const useCrearDistrito = () => useMutacion(CrearDistritoDocument, ['distritos'])
+export const useCerrarDistrito = () => useMutacion(CerrarDistritoDocument, ['distritos'])
+export const useReabrirDistrito = () => useMutacion(ReabrirDistritoDocument, ['distritos'])
+export const useCorregirDistrito = () => useMutacion(CorregirDistritoDocument, ['distritos'])
+export const useCrearGrupo = () => useMutacion(CrearGrupoDocument, ['distritos'])
+export const useCerrarGrupo = () => useMutacion(CerrarGrupoDocument, ['distritos'])
+export const useReabrirGrupo = () => useMutacion(ReabrirGrupoDocument, ['distritos'])
+export const useCorregirGrupo = () => useMutacion(CorregirGrupoDocument, ['distritos'])
+export const usePasarGrupoDeDistrito = () =>
+  useMutacion(PasarGrupoDeDistritoDocument, ['distritos'])
+export const useAbrirUnidad = () =>
+  useMutacion(AbrirUnidadDocument, ['distritos'], ['unidadesCerradas'])
+export const useReabrirUnidad = () =>
+  useMutacion(ReabrirUnidadDocument, ['distritos'], ['unidadesCerradas'])
+export const useRenombrarUnidad = () =>
+  useMutacion(RenombrarUnidadDocument, ['distritos'], ['unidadesCerradas'])
+
+export function useUnidadesCerradas(grupoId: string, habilitada = true) {
+  const transporte = useTransporte()
+  return useQuery({
+    queryKey: ['unidadesCerradas', grupoId],
+    queryFn: () => transporte.ejecutar(UnidadesCerradasDocument, { grupoId }),
+    enabled: habilitada,
   })
 }
 

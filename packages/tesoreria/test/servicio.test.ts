@@ -72,7 +72,17 @@ const declaracion = (id: string, periodo = 1970): Declaracion => ({
 })
 
 function montar(
-  opciones: { declaraciones?: Declaracion[]; cantidades?: Record<string, number> } = {},
+  opciones: {
+    declaraciones?: Declaracion[]
+    cantidades?: Record<string, number>
+    distritos?: Distrito[]
+    historial?: {
+      grupoId: string
+      distritoId: string
+      desde: string
+      hasta: string | null
+    }[]
+  } = {},
 ) {
   const bd: Bd = drizzle(new Database(':memory:'))
   let contador = 0
@@ -140,7 +150,16 @@ function montar(
     obtenerGrupo: async () => ({ ...GRUPO, unidades: [] }),
     distritoEstaAbierto: async () => true,
     listarGrupos: async () => [GRUPO, OTRO_GRUPO],
-    listarDistritosSinGrupos: async () => [DISTRITO],
+    listarDistritosSinGrupos: async () => opciones.distritos ?? [DISTRITO],
+    historialDeDistritosDeGrupos: async () => opciones.historial ?? [],
+    abrirUnidadParaPuestaEnMarcha: async (_alcance, datos) => ({
+      ...datos,
+      id: 'unidad_de_puesta_en_marcha',
+      cerradaEn: null,
+      creadoEn: HORA,
+      actualizadoEn: HORA,
+    }),
+    cerrarUnidad: async () => {},
     gruposAbiertosEn: async () => new Set([GRUPO.id]),
   }
   return { core, servicio: crearServicioDeTesoreria(core, afiliacion, estructura), eventos }
@@ -320,6 +339,38 @@ describe('pagos y cuentas', () => {
     expect(
       (await servicio.listarMovimientos(alcanceSinLimites(), GRUPO.id)).map((uno) => uno.fecha),
     ).toEqual(['1970-05-01', '1970-05-03'])
+  })
+})
+
+describe('reporte de cobranza', () => {
+  test('el servicio entrega el historial para distribuir por fecha y deduplicar grupos', async () => {
+    const distritoTres: Distrito = { ...DISTRITO, id: 'distrito_3', numero: 3, zona: 'Sur' }
+    const { servicio } = montar({
+      declaraciones: [declaracion('declaracion')],
+      distritos: [DISTRITO, distritoTres],
+      historial: [
+        {
+          grupoId: GRUPO.id,
+          distritoId: DISTRITO.id,
+          desde: '1970-03-01',
+          hasta: '1970-04-30',
+        },
+        {
+          grupoId: GRUPO.id,
+          distritoId: distritoTres.id,
+          desde: '1970-05-01',
+          hasta: null,
+        },
+      ],
+    })
+
+    const reporte = await servicio.reporteDeCobranza(alcanceDe('tesoreriaDiocesana', null), 1970)
+
+    expect(reporte.porDistrito.map(({ grupos, declararon }) => [grupos, declararon])).toEqual([
+      [1, 0],
+      [1, 1],
+    ])
+    expect(reporte.totales.grupos).toBe(1)
   })
 })
 

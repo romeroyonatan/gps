@@ -43,8 +43,17 @@ export interface DatosDelReporte {
     readonly numero: number
     readonly zona: string
   }[]
-  readonly grupos: readonly { readonly id: string; readonly distritoId: string }[]
-  readonly declaraciones: readonly { readonly grupoId: string; readonly periodo: number }[]
+  readonly historialDeDistritosDeGrupos: readonly {
+    readonly grupoId: string
+    readonly distritoId: string
+    readonly desde: string
+    readonly hasta: string | null
+  }[]
+  readonly declaraciones: readonly {
+    readonly grupoId: string
+    readonly fecha: string
+    readonly periodo: number
+  }[]
   readonly movimientos: readonly {
     readonly grupoId: string
     readonly tipo: TipoDeMovimiento
@@ -75,7 +84,6 @@ function esCobranzaDelPeriodo(
 
 /** Un acumulador por distrito mientras se recorre; se congela al final. */
 interface Acumulado {
-  grupos: number
   declararon: number
   personasCobradas: number
   facturado: number
@@ -83,10 +91,19 @@ interface Acumulado {
 }
 
 export function armarReporteDeCobranza(periodo: number, datos: DatosDelReporte): ReporteDeCobranza {
-  const distritoDelGrupo = new Map(datos.grupos.map((grupo) => [grupo.id, grupo.distritoId]))
+  const tramosPorGrupo = new Map<string, (typeof datos.historialDeDistritosDeGrupos)[number][]>()
+  for (const tramo of datos.historialDeDistritosDeGrupos) {
+    const tramos = tramosPorGrupo.get(tramo.grupoId) ?? []
+    tramos.push(tramo)
+    tramosPorGrupo.set(tramo.grupoId, tramos)
+  }
+  const distritoEnFecha = (grupoId: string, fecha: string): string | undefined =>
+    tramosPorGrupo
+      .get(grupoId)
+      ?.find((tramo) => tramo.desde <= fecha && (tramo.hasta === null || tramo.hasta >= fecha))
+      ?.distritoId
 
   const vacio = (): Acumulado => ({
-    grupos: 0,
     declararon: 0,
     personasCobradas: 0,
     facturado: 0,
@@ -95,31 +112,50 @@ export function armarReporteDeCobranza(periodo: number, datos: DatosDelReporte):
   const porDistrito = new Map(datos.distritos.map((distrito) => [distrito.id, vacio()]))
   const anterior = vacio()
   const declararonAntes = new Set<string>()
+  const declararonPorDistrito = new Map(
+    datos.distritos.map((distrito) => [distrito.id, new Set<string>()]),
+  )
+  const gruposPorDistrito = new Map(
+    datos.distritos.map((distrito) => [distrito.id, new Set<string>()]),
+  )
+  const gruposDelPeriodo = new Set<string>()
+  const gruposDelPeriodoAnterior = new Set<string>()
 
-  const acumulado = (grupoId: string): Acumulado | undefined => {
-    const distritoId = distritoDelGrupo.get(grupoId)
+  const acumulado = (grupoId: string, fecha: string): Acumulado | undefined => {
+    const distritoId = distritoEnFecha(grupoId, fecha)
     return distritoId === undefined ? undefined : porDistrito.get(distritoId)
   }
 
-  for (const grupo of datos.grupos) {
-    const donde = porDistrito.get(grupo.distritoId)
-    if (donde) donde.grupos++
+  // Un tramo cuenta en todos los períodos que toca. Si el grupo se muda, puede
+  // contar en dos filas; el pie de la diócesis deduplica por id.
+  for (const tramo of datos.historialDeDistritosDeGrupos) {
+    const primerPeriodo = periodoDe(tramo.desde)
+    const ultimoPeriodo = tramo.hasta === null ? Number.POSITIVE_INFINITY : periodoDe(tramo.hasta)
+    if (primerPeriodo <= periodo && ultimoPeriodo >= periodo) {
+      gruposDelPeriodo.add(tramo.grupoId)
+      gruposPorDistrito.get(tramo.distritoId)?.add(tramo.grupoId)
+    }
+    if (primerPeriodo <= periodo - 1 && ultimoPeriodo >= periodo - 1) {
+      gruposDelPeriodoAnterior.add(tramo.grupoId)
+    }
   }
 
-  // Un grupo declara una vez por período, pero si alguna vez declarara dos, el
-  // distrito no tiene que contarlo dos veces: se cuentan grupos, no papeles.
-  const declararon = new Set<string>()
+  // La declaración se atribuye por su fecha, no por el distrito actual del grupo.
   for (const declaracion of datos.declaraciones) {
-    if (declaracion.periodo === periodo) declararon.add(declaracion.grupoId)
+    const distritoId = distritoEnFecha(declaracion.grupoId, declaracion.fecha)
+    if (!distritoId || !porDistrito.has(distritoId)) continue
+    if (declaracion.periodo === periodo) {
+      declararonPorDistrito.get(distritoId)?.add(declaracion.grupoId)
+    }
     if (declaracion.periodo === periodo - 1) declararonAntes.add(declaracion.grupoId)
   }
-  for (const grupoId of declararon) {
-    const donde = acumulado(grupoId)
-    if (donde) donde.declararon++
+  for (const [distritoId, grupos] of declararonPorDistrito) {
+    const donde = porDistrito.get(distritoId)
+    if (donde) donde.declararon = grupos.size
   }
 
   for (const movimiento of datos.movimientos) {
-    const donde = acumulado(movimiento.grupoId)
+    const donde = acumulado(movimiento.grupoId, movimiento.fecha)
     const esCargo = movimiento.tipo === 'cargo_afiliacion'
 
     if (esCargo && movimiento.periodo === periodo) {
@@ -127,7 +163,7 @@ export function armarReporteDeCobranza(periodo: number, datos: DatosDelReporte):
         donde.facturado += movimiento.importe
         donde.personasCobradas += movimiento.cantidad ?? 0
       }
-    } else if (esCargo && movimiento.periodo === periodo - 1) {
+    } else if (esCargo && movimiento.periodo === periodo - 1 && donde) {
       anterior.facturado += movimiento.importe
       anterior.personasCobradas += movimiento.cantidad ?? 0
     }
@@ -136,7 +172,7 @@ export function armarReporteDeCobranza(periodo: number, datos: DatosDelReporte):
     // signo deja "lo que entró" en positivo, con las anulaciones restando.
     if (esCobranzaDelPeriodo(movimiento, periodo)) {
       if (donde) donde.cobrado -= movimiento.importe
-    } else if (esCobranzaDelPeriodo(movimiento, periodo - 1)) {
+    } else if (esCobranzaDelPeriodo(movimiento, periodo - 1) && donde) {
       anterior.cobrado -= movimiento.importe
     }
   }
@@ -148,7 +184,7 @@ export function armarReporteDeCobranza(periodo: number, datos: DatosDelReporte):
         distritoId: distrito.id,
         numero: distrito.numero,
         zona: distrito.zona,
-        grupos: suma.grupos,
+        grupos: gruposPorDistrito.get(distrito.id)?.size ?? 0,
         declararon: suma.declararon,
         facturado: suma.facturado,
         cobrado: suma.cobrado,
@@ -168,7 +204,7 @@ export function armarReporteDeCobranza(periodo: number, datos: DatosDelReporte):
     totales: {
       periodo,
       distritos: filas.length,
-      grupos: sumar((fila) => fila.grupos),
+      grupos: gruposDelPeriodo.size,
       declararon: sumar((fila) => fila.declararon),
       personasCobradas: [...porDistrito.values()].reduce(
         (total, suma) => total + suma.personasCobradas,
@@ -180,10 +216,9 @@ export function armarReporteDeCobranza(periodo: number, datos: DatosDelReporte):
     },
     anterior: {
       periodo: periodo - 1,
-      // Los distritos y los grupos son los de hoy: el reporte no reconstruye
-      // cómo estaba dibujada la diócesis el año pasado.
+      // Se reconstruyen los grupos, pero la tabla conserva los distritos actuales.
       distritos: filas.length,
-      grupos: sumar((fila) => fila.grupos),
+      grupos: gruposDelPeriodoAnterior.size,
       declararon: declararonAntes.size,
       personasCobradas: anterior.personasCobradas,
       facturado: anterior.facturado,
