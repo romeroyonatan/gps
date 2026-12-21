@@ -2,7 +2,6 @@ import {
   useActor,
   useAsignarCargo,
   useIntegrarEquipo,
-  useInvitar,
   usePersonasDelGrupo,
   useRevocarCargo,
   useRevocarIntegranteDeEquipo,
@@ -10,7 +9,8 @@ import {
 import { aFechaDeCalendario } from '@gps/core/fechas'
 import { estaVigente, nombreCompleto, puedeAdministrarPlantelDeGrupo } from '@gps/personas/dominio'
 import { useLocalSearchParams } from 'expo-router'
-import { Pressable, Share, Text, View } from 'react-native'
+import { Text, View } from 'react-native'
+import { EnlaceDeActivacion } from '../../../componentes/EnlaceDeActivacion'
 import {
   AccionAlMargen,
   Cargando,
@@ -32,43 +32,6 @@ const SECRETARIA = 'secretaria'
  *  null explícito. Las dos puntas inclusivas, como siempre. */
 const vigente = (periodo: { desde: string; hasta?: string | null }, ahora: Date) =>
   estaVigente({ desde: periodo.desde, hasta: periodo.hasta ?? null }, ahora)
-
-/** El enlace de acceso, para compartir a mano. Se muestra una sola vez: del
- *  secreto el servidor sólo guarda el hash. En el teléfono la Share API es
- *  nativa: abre WhatsApp directo, que es como se comparte de verdad. */
-function Enlace(props: { personaId: string; nombre: string }) {
-  const invitar = useInvitar()
-  const url = invitar.data?.invitar.url ?? null
-
-  if (!url) {
-    return (
-      <AccionAlMargen
-        onPress={() => invitar.mutate({ personaId: props.personaId, tipo: 'activacion' })}
-        disabled={invitar.isPending}
-      >
-        {invitar.isPending ? 'Generando…' : 'Generar enlace de acceso'}
-      </AccionAlMargen>
-    )
-  }
-
-  return (
-    <View className="mt-3 rounded-lg bg-warn-soft p-3">
-      <Text className="text-sm text-warn">
-        Este enlace le da acceso a {props.nombre} y se ve una sola vez. Vence en siete días.
-      </Text>
-      <Text className="mt-1.5 text-sm text-warn">{url}</Text>
-      <Pressable
-        accessibilityRole="button"
-        className="mt-2 min-h-9 justify-center"
-        onPress={() => {
-          void Share.share({ message: `Activá tu acceso a GPS: ${url}` })
-        }}
-      >
-        <Text className="text-sm font-semibold text-warn underline">Compartir</Text>
-      </Pressable>
-    </View>
-  )
-}
 
 export default function Pantalla() {
   const { id } = useLocalSearchParams<{ id: string }>()
@@ -178,7 +141,7 @@ export default function Pantalla() {
                 )}
               </View>
 
-              {puede && <Enlace personaId={persona.id} nombre={persona.nombres} />}
+              {puede && <EnlaceDeActivacion personaId={persona.id} nombre={persona.nombres} />}
             </View>
           )
         })}

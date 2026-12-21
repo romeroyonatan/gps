@@ -55,19 +55,20 @@ function proveedorFalso(subject: string): ProveedorOidc {
   }
 }
 
-function montar(subject = 'subject-nuevo') {
+function montar(subject = 'subject-nuevo', personasDePrueba: Personas = personas) {
   const base = new Database(':memory:')
   base.exec('PRAGMA foreign_keys = ON')
   const bd: Bd = drizzle(base)
   let hora = new Date('1970-01-01T00:00:00Z')
   let contador = 0
   const eventosAuditoria: Parameters<Core['auditoria']['registrar']>[0][] = []
+  const bus = crearBusDeEventos()
   const core: Core = {
     config: { version: '0.0.0', entorno: 'prueba', puerto: 0 },
     logger: { info: () => {}, error: () => {} },
     reloj: { ahora: () => hora },
     bd,
-    eventos: crearBusDeEventos(),
+    eventos: bus,
     auditoria: {
       registrar: (datos) => {
         eventosAuditoria.push(datos)
@@ -99,11 +100,12 @@ function montar(subject = 'subject-nuevo') {
     registerSchema: () => {},
   }
   aplicarMigraciones(core, [modulo])
-  const servicio = crearServicioDeAuth(core, personas, estructuraFalsa, {
+  const servicio = crearServicioDeAuth(core, personasDePrueba, estructuraFalsa, {
     google: proveedorFalso(subject),
   })
   return {
     bd,
+    bus,
     servicio,
     eventosAuditoria,
     avanzarA: (fecha: string) => {
@@ -153,6 +155,89 @@ describe('emitirInvitacion', () => {
     await expect(
       servicio.emitirInvitacion(administrador, { tipo: 'activacion', personaId: 'persona_1' }),
     ).resolves.toBeTruthy()
+  })
+
+  test('Administración diocesana puede invitar a una jefatura de grupo vigente', async () => {
+    const personasConJefatura: Personas = {
+      ...personas,
+      cargosDelGrupoEn: async () => [{ personaId: 'persona_1', cargo: 'jefeDeGrupo' }],
+    }
+    const { servicio } = montar('subject-nuevo', personasConJefatura)
+    const administracionDiocesana: Actor = {
+      personaId: 'admin_dio',
+      roles: [{ rol: 'administracionDiocesana', ambito: { tipo: 'diocesis', id: null } }],
+      esAdministradorDesignado: false,
+      estaElevado: false,
+    }
+
+    await expect(
+      servicio.emitirInvitacion(administracionDiocesana, {
+        tipo: 'activacion',
+        personaId: 'persona_1',
+      }),
+    ).resolves.toBeTruthy()
+  })
+})
+
+describe('PertenenciasTerminadas', () => {
+  test('revoca activaciones y recuperaciones pendientes si no queda ninguna función, una sola vez', async () => {
+    const { servicio, bus, eventosAuditoria } = montar()
+    const activacion = await servicio.emitirInvitacion(jefeDeGrupo1, {
+      tipo: 'activacion',
+      personaId: 'persona_1',
+    })
+    const recuperacion = await servicio.emitirInvitacion(jefeDeGrupo1, {
+      tipo: 'recuperacion',
+      personaId: 'persona_1',
+      proveedorAReemplazar: 'google',
+    })
+    const cierre = { personaIds: ['persona_1'], fecha: '1970-01-01' }
+
+    await bus.publicar('PertenenciasTerminadas', cierre)
+    await bus.publicar('PertenenciasTerminadas', cierre)
+
+    expect((await servicio.mirarInvitacion(activacion.secreto)).estado).toBe('revocada')
+    expect((await servicio.mirarInvitacion(recuperacion.secreto)).estado).toBe('revocada')
+    const auditorias = eventosAuditoria.filter(
+      (evento) => evento.origenInterno === 'PertenenciasTerminadas',
+    )
+    expect(auditorias).toHaveLength(2)
+    expect(auditorias.map(({ entidadId }) => entidadId).sort()).toEqual(
+      [activacion.invitacionId, recuperacion.invitacionId].sort(),
+    )
+    expect(
+      auditorias.every(
+        (evento) =>
+          evento.actorPersonaId === null &&
+          evento.modulo === 'auth' &&
+          evento.accion === 'revocarInvitacionPorPerdidaDeFuncion' &&
+          evento.objetivoPersonaId === 'persona_1',
+      ),
+    ).toBe(true)
+  })
+
+  test('conserva la invitación de quien mantiene una función diocesana', async () => {
+    const personasConTesoreria: Personas = {
+      ...personas,
+      funcionesVigentes: async () => [
+        { rol: 'tesoreriaDiocesana', ambito: { tipo: 'diocesis', id: null } },
+      ],
+    }
+    const { servicio, bus, eventosAuditoria } = montar('subject-nuevo', personasConTesoreria)
+    const invitacion = await servicio.emitirInvitacion(jefeDeGrupo1, {
+      tipo: 'activacion',
+      personaId: 'persona_1',
+    })
+
+    await bus.publicar('PertenenciasTerminadas', {
+      personaIds: ['persona_1'],
+      fecha: '1970-01-01',
+    })
+
+    expect((await servicio.mirarInvitacion(invitacion.secreto)).estado).toBe('valida')
+    expect(
+      eventosAuditoria.some((evento) => evento.origenInterno === 'PertenenciasTerminadas'),
+    ).toBe(false)
   })
 })
 

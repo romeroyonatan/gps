@@ -1,13 +1,15 @@
 # packages/api/src/queries/distritos.graphql
-query Distritos {
-  distritos {
+query Distritos($incluirCerrados: Boolean!) {
+  distritos(incluirCerrados: $incluirCerrados) {
     id
     numero
     zona
+    cerrado
     grupos {
       id
       numero
       nombre
+      cerrado
       unidades {
         id
         rama
@@ -16,5 +18,76 @@ query Distritos {
         nombreParaMostrar
       }
     }
+  }
+}
+
+mutation CrearDistrito($numero: Int!, $zona: String!) {
+  crearDistrito(numero: $numero, zona: $zona) {
+    id
+    numero
+    zona
+    cerrado
+  }
+}
+
+mutation CerrarDistrito($distritoId: ID!) {
+  cerrarDistrito(distritoId: $distritoId)
+}
+
+mutation ReabrirDistrito($distritoId: ID!) {
+  reabrirDistrito(distritoId: $distritoId) {
+    id
+    numero
+    zona
+    cerrado
+  }
+}
+
+mutation CorregirDistrito($distritoId: ID!, $zona: String!) {
+  corregirDistrito(distritoId: $distritoId, zona: $zona) {
+    id
+    numero
+    zona
+    cerrado
+  }
+}
+
+mutation CrearGrupo($numero: Int!, $nombre: String!, $distritoId: ID!) {
+  crearGrupo(numero: $numero, nombre: $nombre, distritoId: $distritoId) {
+    id
+    numero
+    nombre
+    cerrado
+  }
+}
+
+mutation CerrarGrupo($grupoId: ID!) {
+  cerrarGrupo(grupoId: $grupoId)
+}
+
+mutation ReabrirGrupo($grupoId: ID!) {
+  reabrirGrupo(grupoId: $grupoId) {
+    id
+    numero
+    nombre
+    cerrado
+  }
+}
+
+mutation CorregirGrupo($grupoId: ID!, $nombre: String!) {
+  corregirGrupo(grupoId: $grupoId, nombre: $nombre) {
+    id
+    numero
+    nombre
+    cerrado
+  }
+}
+
+mutation PasarGrupoDeDistrito($grupoId: ID!, $distritoId: ID!) {
+  pasarGrupoDeDistrito(grupoId: $grupoId, distritoId: $distritoId) {
+    id
+    numero
+    nombre
+    cerrado
   }
 }

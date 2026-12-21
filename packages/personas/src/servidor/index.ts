@@ -25,4 +25,13 @@ export const personas: Module<ServicioDePersonas, { estructura: Estructura }> = 
 }
 
 export type { ServicioDePersonas } from './servicio'
-export { DatosInvalidos, DocumentoDuplicado, GrupoInexistente } from './servicio'
+export {
+  DatosDePuestaEnMarchaInvalidos,
+  DatosInvalidos,
+  DocumentoDuplicado,
+  GrupoConJefatura,
+  GrupoInexistente,
+  PersonaDeOtroGrupo,
+  PersonaInexistente,
+  PersonaYaPerteneceAlGrupo,
+} from './servicio'

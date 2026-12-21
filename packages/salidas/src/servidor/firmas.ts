@@ -40,6 +40,9 @@ export function crearOperacionesDeFirma(
   /** Los tres cargos que firman este permiso, con la entidad donde buscarlos.
    *  El comisionado sale del distrito del grupo, no del grupo. */
   async function requeridos(permiso: Permiso): Promise<readonly FirmanteRequerido[]> {
+    if (permiso.distritoId !== null) {
+      return firmantesRequeridos(permiso.grupoId, permiso.distritoId)
+    }
     const grupo = await estructura.obtenerGrupo(permiso.grupoId)
     if (!grupo) throw new PermisoNoEditable('El grupo del permiso ya no esta abierto.')
     return firmantesRequeridos(grupo.id, grupo.distritoId)

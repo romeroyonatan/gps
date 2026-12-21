@@ -7,7 +7,7 @@ import {
   puedeAdministrarEquiposDiocesanos,
   puedeAdministrarPlantelDeGrupo,
 } from '@gps/personas/dominio'
-import { and, eq, gt, isNull, ne } from 'drizzle-orm'
+import { and, eq, gt, inArray, isNull, ne } from 'drizzle-orm'
 import type { ProveedorDeIdentidad } from '../dominio/modelos'
 import type { Auth } from '../dominio/publico'
 import { despuesDe } from '../dominio/tiempo'
@@ -312,6 +312,60 @@ export function crearServicioDeAuth(
       ejecutor,
     )
   }
+
+  core.eventos.suscribir('PertenenciasTerminadas', async ({ personaIds, fecha }) => {
+    const sinFunciones: string[] = []
+    for (const personaId of personaIds) {
+      if ((await personas.funcionesVigentes(personaId, fecha)).length === 0) {
+        sinFunciones.push(personaId)
+      }
+    }
+    if (!sinFunciones.length) return
+
+    const ahora = core.reloj.ahora()
+    core.bd.transaction((tx) => {
+      const pendientes = tx
+        .select({ id: invitaciones.id, personaId: invitaciones.personaId, tipo: invitaciones.tipo })
+        .from(invitaciones)
+        .where(
+          and(
+            inArray(invitaciones.personaId, sinFunciones),
+            isNull(invitaciones.consumidaEn),
+            isNull(invitaciones.revocadaEn),
+            gt(invitaciones.expiraEn, ahora),
+          ),
+        )
+        .all()
+      if (!pendientes.length) return
+
+      tx.update(invitaciones)
+        .set({ revocadaEn: ahora, actualizadoEn: ahora })
+        .where(
+          inArray(
+            invitaciones.id,
+            pendientes.map(({ id }) => id),
+          ),
+        )
+        .run()
+      for (const invitacion of pendientes) {
+        core.auditoria.registrar(
+          {
+            actorPersonaId: null,
+            origenInterno: 'PertenenciasTerminadas',
+            modulo: 'auth',
+            accion: 'revocarInvitacionPorPerdidaDeFuncion',
+            elevado: false,
+            grupoId: null,
+            entidadTipo: 'invitacion',
+            entidadId: invitacion.id,
+            objetivoPersonaId: invitacion.personaId,
+            resumen: { tipo: invitacion.tipo, fecha },
+          },
+          tx,
+        )
+      }
+    })
+  })
 
   return {
     async nombreDe(personaId) {

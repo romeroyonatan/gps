@@ -11,8 +11,7 @@ Ejecutar desde la raíz del workspace. `PUERTO=0` hace que Bun elija un puerto l
 
 ```bash
 logdir=$(mktemp -d "${TMPDIR:-/tmp}/gps-demo.XXXXXX")
-cd services/backend || exit 1
-ENTORNO=demo PUERTO=0 nohup bun src/index.ts > "$logdir/servidor.log" 2>&1 < /dev/null &
+ENTORNO=demo PUERTO=0 nohup bun services/backend/src/index.ts > "$logdir/servidor.log" 2>&1 < /dev/null &
 printf '%s\n' "$!" > "$logdir/servidor.pid"
 ```
 

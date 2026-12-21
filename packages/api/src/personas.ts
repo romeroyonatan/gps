@@ -2,12 +2,14 @@ import { useQuery } from '@tanstack/react-query'
 import {
   AsignarCargoDocument,
   CambiarDeUnidadDocument,
+  CerrarUnidadDocument,
   CrearPersonaDocument,
   EditarPersonaDocument,
   IntegrarEquipoDocument,
   JefesDeGruposDocument,
   PersonaDocument,
   PersonasDocument,
+  PonerEnMarchaDocument,
   RegistrarPasesDocument,
   RevocarCargoDocument,
   RevocarIntegranteDeEquipoDocument,
@@ -56,8 +58,12 @@ export function useJefesDeGrupos(grupoIds: readonly string[], fecha: string) {
  *  la nomina del grupo es de donde salen las dos pantallas que los muestran. */
 const PERSONAS = ['personas']
 export const useCrearPersona = () => useMutacion(CrearPersonaDocument, PERSONAS)
+export const usePonerEnMarcha = () =>
+  useMutacion(PonerEnMarchaDocument, ['distritos'], PERSONAS, ['jefesDeGrupos'])
 export const useEditarPersona = () => useMutacion(EditarPersonaDocument, PERSONAS)
 export const useCambiarDeUnidad = () => useMutacion(CambiarDeUnidadDocument, PERSONAS)
+export const useCerrarUnidad = () =>
+  useMutacion(CerrarUnidadDocument, ['distritos'], ['unidadesCerradas'])
 
 /** La ceremonia de pases mueve a varios de unidad, asi que invalida lo mismo
  *  que el cambio de uno: la nomina del grupo. */

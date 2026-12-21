@@ -1,0 +1,43 @@
+query UnidadesCerradas($grupoId: ID!) {
+  unidadesCerradas(grupoId: $grupoId) {
+    id
+    rama
+    sexo
+    nombre
+    nombreParaMostrar
+  }
+}
+
+mutation AbrirUnidad($grupoId: ID!, $rama: Rama!, $sexo: SexoDeUnidad!, $nombre: String!) {
+  abrirUnidad(grupoId: $grupoId, rama: $rama, sexo: $sexo, nombre: $nombre) {
+    id
+    rama
+    sexo
+    nombre
+    nombreParaMostrar
+  }
+}
+
+mutation ReabrirUnidad($unidadId: ID!) {
+  reabrirUnidad(unidadId: $unidadId) {
+    id
+    rama
+    sexo
+    nombre
+    nombreParaMostrar
+  }
+}
+
+mutation RenombrarUnidad($unidadId: ID!, $nombre: String!) {
+  renombrarUnidad(unidadId: $unidadId, nombre: $nombre) {
+    id
+    rama
+    sexo
+    nombre
+    nombreParaMostrar
+  }
+}
+
+mutation CerrarUnidad($grupoId: ID!, $unidadId: ID!) {
+  cerrarUnidad(grupoId: $grupoId, unidadId: $unidadId)
+}

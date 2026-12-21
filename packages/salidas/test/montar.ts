@@ -118,6 +118,7 @@ export function montar(
 ) {
   const mundo = opciones.mundo ?? mundoPorDefecto()
   const base = opciones.base ?? new Database(':memory:')
+  base.exec('CREATE TABLE IF NOT EXISTS grupos (id TEXT PRIMARY KEY, distrito_id TEXT)')
   const bd: Bd = drizzle(base)
   const guardados = new Map<string, Uint8Array>()
   const eventos: DatosDeAuditoria[] = []
@@ -192,6 +193,7 @@ export function montar(
   autorizadores.salidas = async () => true
   const archivos = moduloDeArchivos.createServices(core, {})
 
+  const gruposCerrados = new Set<string>()
   const estructura: Estructura = {
     expandirAlcance: async (actor) => ({
       actor,
@@ -199,11 +201,22 @@ export function montar(
       distritosVisibles: [DISTRITO_ID],
       esAdministrador: false,
     }),
-    obtenerGrupo: async (id) => mundo.grupos.find((grupo) => grupo.id === id) ?? null,
+    obtenerGrupo: async (id) =>
+      gruposCerrados.has(id) ? null : (mundo.grupos.find((grupo) => grupo.id === id) ?? null),
     distritoEstaAbierto: async (id) => id === DISTRITO_ID,
     listarGrupos: async () => mundo.grupos,
     listarDistritosSinGrupos: async () => [],
-    gruposAbiertosEn: async () => new Set(mundo.grupos.map((grupo) => grupo.id)),
+    historialDeDistritosDeGrupos: async () => [],
+    abrirUnidadParaPuestaEnMarcha: async (_alcance, datos) => ({
+      ...datos,
+      id: 'unidad_de_puesta_en_marcha',
+      cerradaEn: null,
+      creadoEn: HORA,
+      actualizadoEn: HORA,
+    }),
+    cerrarUnidad: async () => {},
+    gruposAbiertosEn: async () =>
+      new Set(mundo.grupos.map((grupo) => grupo.id).filter((id) => !gruposCerrados.has(id))),
   }
 
   const personas: Personas = {
@@ -221,7 +234,17 @@ export function montar(
   }
 
   const servicio: ServicioDeSalidas = crearServicioDeSalidas(core, personas, estructura, archivos)
-  return { servicio, archivos, core, base, bd, mundo, guardados, eventos }
+  return {
+    servicio,
+    archivos,
+    core,
+    base,
+    bd,
+    mundo,
+    guardados,
+    eventos,
+    cerrarGrupoEnPrueba: (grupoId: string) => gruposCerrados.add(grupoId),
+  }
 }
 
 /** Un permiso con las dos unidades, un dirigente y un chico: el caso normal. */

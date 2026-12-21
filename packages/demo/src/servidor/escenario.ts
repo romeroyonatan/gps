@@ -420,6 +420,10 @@ const PERSONAS: readonly {
   },
 ]
 
+// El escenario precede a sus afiliaciones; la siembra no debe hacer que los grupos nazcan hoy.
+const FECHA_DE_APERTURA_DEMO = '2000-01-01'
+const FECHA_DE_CIERRE_DEMO = '2024-08-24'
+
 /** Siembra el escenario llamando a los servicios publicos de cada modulo, no
  *  escribiendo SQL. Es la propiedad que decide el diseño: los datos del demo
  *  pasan por las mismas validaciones y reglas de dominio que los reales.
@@ -429,17 +433,22 @@ const PERSONAS: readonly {
  *  modulo no obliga a tocarlo: el sistema funciona igual sin que lo mencione. */
 export async function sembrarEscenario(ctx: Context, ahora: Date): Promise<void> {
   for (const datos of DIOCESIS) {
-    const distrito = await ctx.estructura.crearDistrito({
-      numero: datos.numero,
-      zona: datos.zona,
-    })
+    const distrito = await ctx.estructura.crearDistrito(
+      alcanceSinLimites(),
+      { numero: datos.numero, zona: datos.zona },
+      FECHA_DE_APERTURA_DEMO,
+    )
 
     for (const datosDelGrupo of datos.grupos) {
-      const grupo = await ctx.estructura.crearGrupo({
-        numero: datosDelGrupo.numero,
-        nombre: datosDelGrupo.nombre,
-        distritoId: distrito.id,
-      })
+      const grupo = await ctx.estructura.crearGrupo(
+        alcanceSinLimites(),
+        {
+          numero: datosDelGrupo.numero,
+          nombre: datosDelGrupo.nombre,
+          distritoId: distrito.id,
+        },
+        FECHA_DE_APERTURA_DEMO,
+      )
 
       for (const unidad of datosDelGrupo.ramas) {
         // El tipo de unidad alcanza como nombre cuando el grupo tiene una sola:
@@ -452,14 +461,33 @@ export async function sembrarEscenario(ctx: Context, ahora: Date): Promise<void>
                 nombre: ramaDelCatalogo(unidad)?.unidad ?? unidad,
               }
             : unidad
-        await ctx.estructura.abrirUnidad({ grupoId: grupo.id, ...datosDeLaUnidad })
+        await ctx.estructura.abrirUnidad(
+          alcanceSinLimites(),
+          { grupoId: grupo.id, ...datosDeLaUnidad },
+          FECHA_DE_APERTURA_DEMO,
+        )
       }
 
       if (datosDelGrupo.cerrado) {
-        await ctx.estructura.cerrarGrupo(grupo.id)
+        await ctx.estructura.cerrarGrupo(alcanceSinLimites(), grupo.id, FECHA_DE_CIERRE_DEMO)
       }
     }
   }
+
+  // El 15 cambia de distrito para que el demo muestre ambos tramos de historia.
+  const arbolInicial = await ctx.estructura.listarDistritos(alcanceSinLimites())
+  const grupoQueSeMuda = arbolInicial
+    .flatMap((distrito) => distrito.grupos)
+    .find((grupo) => grupo.numero === 15)
+  const distritoDestino = arbolInicial.find((distrito) => distrito.numero === 2)
+  if (!grupoQueSeMuda || !distritoDestino) {
+    throw new Error('El escenario no tiene el grupo 15 o el distrito 2 para mostrar su historial.')
+  }
+  await ctx.estructura.pasarGrupoDeDistrito(
+    alcanceSinLimites(),
+    grupoQueSeMuda.id,
+    distritoDestino.id,
+  )
 
   const gruposPorNumero = new Map(
     (await ctx.estructura.listarDistritos(alcanceSinLimites()))

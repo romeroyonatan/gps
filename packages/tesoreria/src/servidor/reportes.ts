@@ -25,15 +25,15 @@ export function crearReportesDeTesoreria(
       throw new OperacionDenegada('El reporte de cobranza lo ve la Tesorería diocesana.')
     }
 
-    const [distritos, grupos, declaraciones] = await Promise.all([
+    const [distritos, historialDeDistritosDeGrupos, declaraciones] = await Promise.all([
       estructura.listarDistritosSinGrupos(),
-      estructura.listarGrupos(),
+      estructura.historialDeDistritosDeGrupos(),
       afiliacion.listarDeclaraciones(),
     ])
 
     return armarReporteDeCobranza(periodo, {
       distritos,
-      grupos,
+      historialDeDistritosDeGrupos,
       declaraciones,
       movimientos: core.bd
         .select({

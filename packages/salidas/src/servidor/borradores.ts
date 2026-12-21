@@ -157,6 +157,7 @@ export function crearOperacionesDeBorrador(core: Core, personas: Personas, estru
       const permiso: Permiso = {
         id: core.nuevoId('permiso'),
         grupoId,
+        distritoId: null,
         participacionId,
         revisionDelEvento: null,
         responsableGeneral,

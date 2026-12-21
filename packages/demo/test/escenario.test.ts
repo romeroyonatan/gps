@@ -310,7 +310,7 @@ describe('sembrarEscenario', () => {
     expect(ocupantes.length).toBe(1)
   })
 
-  test('el grupo cerrado no aparece en el arbol', async () => {
+  test('el grupo cerrado conserva historia para que Administración pueda reabrirlo', async () => {
     // Ejercita el filtro de listarDistritos con datos sembrados por el demo,
     // no armados a mano en el test.
     const contexto = montarContexto()
@@ -320,6 +320,38 @@ describe('sembrarEscenario', () => {
       (d) => d.grupos,
     )
     expect(todos.some((grupo) => grupo.numero === 19)).toBe(false)
+    const historicos = await contexto.estructura.listarDistritos(alcanceSinLimites(), true)
+    const cerrado = historicos
+      .flatMap((distrito) => distrito.grupos)
+      .find((grupo) => grupo.numero === 19)
+    expect(cerrado).toBeDefined()
+    expect(cerrado?.cerradoEn && aFechaDeCalendario(cerrado.cerradoEn)).toBe('2024-08-24')
+    if (!cerrado) throw new Error('el escenario no sembró el grupo cerrado')
+    await expect(
+      contexto.estructura.reabrirGrupo(alcanceSinLimites(), cerrado.id),
+    ).resolves.toMatchObject({ cerradoEn: null })
+  })
+
+  test('el grupo que cambia de distrito conserva los dos períodos de historia', async () => {
+    const contexto = montarContexto()
+    await sembrarEscenario(contexto, HORA)
+
+    const arbol = await contexto.estructura.listarDistritos(alcanceSinLimites(), true)
+    const anterior = arbol.find((distrito) => distrito.numero === 1)
+    const actual = arbol.find((distrito) => distrito.numero === 2)
+    const grupo = arbol.flatMap((distrito) => distrito.grupos).find((uno) => uno.numero === 15)
+    if (!anterior || !actual || !grupo) throw new Error('Falta la estructura del escenario.')
+
+    const historia = (await contexto.estructura.historialDeDistritosDeGrupos()).filter(
+      (tramo) => tramo.grupoId === grupo.id,
+    )
+    const hoy = aFechaDeCalendario(HORA)
+    const ayer = aFechaDeCalendario(new Date(HORA.getTime() - 24 * 60 * 60 * 1000))
+    expect(grupo.distritoId).toBe(actual.id)
+    expect(historia).toEqual([
+      { grupoId: grupo.id, distritoId: anterior.id, desde: '2000-01-01', hasta: ayer },
+      { grupoId: grupo.id, distritoId: actual.id, desde: hoy, hasta: null },
+    ])
   })
 
   test('deja declaraciones para mirar: la ordinaria vencida y una extraordinaria', async () => {

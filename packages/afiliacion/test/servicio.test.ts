@@ -34,6 +34,17 @@ import {
  *  Honolulu, y el test no pasa o falla segun donde corra. */
 const HORA = new Date('1971-06-01T12:00:00Z')
 
+interface PeriodoDeGrupo {
+  readonly desde: string
+  readonly hasta: string | null
+}
+
+interface GrupoDePrueba {
+  readonly id: string
+  readonly cerradoEn?: string
+  readonly periodos?: readonly PeriodoDeGrupo[]
+}
+
 interface Miembro {
   id: string
   nombres: string
@@ -99,9 +110,7 @@ function personasFalsas(miembros: readonly Miembro[]): Personas {
 
 /** Una estructura falsa. `obtenerGrupo` tira: afiliacion no lo usa, y si algun
  *  dia empieza a usarlo el test tiene que enterarse en vez de recibir null. */
-function estructuraFalsa(
-  grupos: readonly { id: string; cerradoEn?: string }[] = [{ id: 'grupo_7' }],
-): Estructura {
+function estructuraFalsa(grupos: readonly GrupoDePrueba[] = [{ id: 'grupo_7' }]): Estructura {
   return {
     async expandirAlcance() {
       throw new Error('afiliacion no deberia llamar a expandirAlcance')
@@ -112,6 +121,15 @@ function estructuraFalsa(
     async listarDistritosSinGrupos() {
       throw new Error('afiliacion no deberia llamar a listarDistritosSinGrupos')
     },
+    async historialDeDistritosDeGrupos() {
+      throw new Error('afiliacion no deberia llamar a historialDeDistritosDeGrupos')
+    },
+    async abrirUnidadParaPuestaEnMarcha() {
+      throw new Error('afiliacion no deberia llamar a abrirUnidadParaPuestaEnMarcha')
+    },
+    async cerrarUnidad() {
+      throw new Error('afiliacion no deberia llamar a cerrarUnidad')
+    },
     async listarGrupos() {
       throw new Error('afiliacion no deberia llamar a listarGrupos')
     },
@@ -121,7 +139,13 @@ function estructuraFalsa(
     async gruposAbiertosEn(fecha) {
       return new Set(
         grupos
-          .filter((grupo) => grupo.cerradoEn === undefined || fecha <= grupo.cerradoEn)
+          .filter((grupo) =>
+            grupo.periodos
+              ? grupo.periodos.some(
+                  ({ desde, hasta }) => desde <= fecha && (hasta === null || fecha <= hasta),
+                )
+              : grupo.cerradoEn === undefined || fecha <= grupo.cerradoEn,
+          )
           .map((grupo) => grupo.id),
       )
     },
@@ -131,7 +155,7 @@ function estructuraFalsa(
 function montar(
   opciones: {
     miembros?: readonly Miembro[]
-    grupos?: readonly { id: string; cerradoEn?: string }[]
+    grupos?: readonly GrupoDePrueba[]
     reloj?: Reloj
     suscriptor?: (declaracion: Declaracion) => void | Promise<void>
     alError?: (mensaje: string) => void
@@ -322,6 +346,30 @@ describe('declarar', () => {
       grupos: [{ id: 'grupo_7', cerradoEn: '1969-10-15' }],
     })
     expect(await servicio.declarar('1969-11-01')).toEqual([])
+  })
+
+  test('no declara durante el cierre y vuelve a declarar con gente nueva después de reabrir', async () => {
+    const servicio = montar({
+      miembros: [
+        { ...JUAN, hasta: '1970-04-30' },
+        { ...PEDRO, desde: '1971-01-01' },
+      ],
+      grupos: [
+        {
+          id: 'grupo_7',
+          periodos: [
+            { desde: '1969-01-01', hasta: '1970-05-01' },
+            { desde: '1971-01-01', hasta: null },
+          ],
+        },
+      ],
+    })
+
+    expect(await servicio.declarar('1970-04-30')).toHaveLength(1)
+    expect(await servicio.declarar('1970-06-01')).toEqual([])
+    const [reabierta] = await servicio.declarar('1971-05-01')
+    expect(reabierta?.grupoId).toBe('grupo_7')
+    expect(nombresDe(await servicio.listarAfiliados(reabierta?.id ?? ''))).toEqual(['Pedro'])
   })
 
   test('pero si declaraba antes de cerrar', async () => {

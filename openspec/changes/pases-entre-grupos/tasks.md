@@ -5,7 +5,7 @@
 ## 2. Servidor
 
 - [ ] 2.1 Tabla `solicitudes_de_pase`, migración con `bunx drizzle-kit generate --name solicitudes-de-pase` y `migraciones.ts`. Verificar con el test de migraciones.
-- [ ] 2.2 `pedirPase` desde el origen y desde el destino, con la acción para el otro grupo y auditoría en la misma transacción. Verificar con tests de los escenarios de "Pedir un pase".
+- [ ] 2.2 `pedirPase` desde el origen y desde el destino, con la acción para el otro grupo y auditoría en la misma transacción. Permitir a Administración iniciarlo como destino sólo durante la puesta en marcha de un grupo sin jefatura, para designar a la primera jefatura; el origen sigue aceptando o rechazando. Verificar con tests de los escenarios de "Pedir un pase".
 - [ ] 2.3 `aceptarPase` en una transacción que relee la solicitud y la pertenencia, termina la de origen con la función compartida, crea la de destino, rechaza las otras pendientes y resuelve e informa. Verificar con tests: pase con historia por fecha, cargos y Secretaría terminados en el origen, acceso del destino en `funcionesVigentes`, solicitud vencida, persona que ya se fue, unidad cerrada y dos solicitudes de la misma persona.
 - [ ] 2.4 `rechazarPase`, `cancelarPase` y `elegirUnidadDelPase` para el destino, con auditoría y resolución de la acción. Verificar con tests de los escenarios de "Cancelar y rechazar" y de la unidad cerrada.
 - [ ] 2.5 La reacción a `GrupoCerrado` cancela las solicitudes pendientes del grupo. Verificar con un test del escenario "Cierre del destino".
@@ -14,7 +14,7 @@
 
 ## 3. Web
 
-- [ ] 3.1 Pedir un pase desde la ficha de la persona, para enviarla, y desde la Nómina, para traer a alguien por documento, eligiendo la unidad. Verificar a 375px con el demo pidiendo un pase en cada dirección.
+- [ ] 3.1 Pedir un pase desde la ficha de la persona, para enviarla, y desde la Nómina, para traer a alguien por documento, eligiendo la unidad. En la puesta en marcha, si el documento ya pertenece a otro grupo, ofrecer esta solicitud sin duplicar la ficha; tras la aceptación del origen, permitir completar la designación de la primera jefatura. Verificar a 375px con el demo pidiendo un pase en cada dirección y completando este caso.
 - [ ] 3.2 Pantalla de la solicitud, a la que lleva el aviso: aceptar eligiendo unidad si falta, rechazar o cancelar según quién mira, y el estado cuando ya no está pendiente. Verificar a 375px aceptando un pase y viendo a la persona en la Nómina del destino.
 
 ## 4. Mobile

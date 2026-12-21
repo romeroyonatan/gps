@@ -19,6 +19,11 @@ pertenencia vigente en el grupo de origen.
 - **WHEN** la jefatura del grupo 42 pide el pase de un scout de su nómina al grupo 7
 - **THEN** queda una solicitud pendiente, sin unidad elegida
 
+#### Scenario: Primera jefatura ya pertenece a otro grupo
+- **WHEN** Administración pone en marcha un grupo sin jefatura e ingresa el documento de una persona con pertenencia vigente en otro grupo
+- **THEN** no se crea una ficha duplicada y se ofrece iniciar una solicitud de pase hacia el grupo nuevo; sólo el grupo de origen puede aceptarla o rechazarla
+- **AND** después de la aceptación, Administración puede completar la puesta en marcha designando a esa misma persona
+
 #### Scenario: Sin grupo
 - **WHEN** se pide el pase de alguien sin pertenencia vigente
 - **THEN** el sistema rechaza la solicitud: corresponde reincorporarlo

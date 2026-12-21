@@ -84,10 +84,15 @@ describe('bun run admin asignar', () => {
         },
         {
           grupoId: (
-            await siembra.estructura.crearGrupo({
+            await siembra.estructura.crearGrupo(alcanceSinLimites(), {
               numero: 1,
               nombre: 'Uno',
-              distritoId: (await siembra.estructura.crearDistrito({ numero: 1, zona: 'Norte' })).id,
+              distritoId: (
+                await siembra.estructura.crearDistrito(alcanceSinLimites(), {
+                  numero: 1,
+                  zona: 'Norte',
+                })
+              ).id,
             })
           ).id,
           categoria: 'adherente',

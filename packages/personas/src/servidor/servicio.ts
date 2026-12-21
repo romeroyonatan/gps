@@ -7,7 +7,7 @@ import {
 } from '@gps/core'
 import { ErrorDeNegocio } from '@gps/core/errores'
 import { aFechaDeCalendario } from '@gps/core/fechas'
-import type { Estructura } from '@gps/estructura/dominio'
+import { type Estructura, puedeAdministrarEstructura } from '@gps/estructura/dominio'
 import { and, eq, gte, inArray, isNull, lte, ne, or } from 'drizzle-orm'
 import { ambitoDelCargo, nombreDelCargo, type TipoDeCargo } from '../dominio/cargos'
 import { nombreDelTipo, normalizarNumero, type TipoDeDocumento } from '../dominio/documentos'
@@ -24,6 +24,7 @@ import { type Problema, validarIngreso, validarPersona } from '../dominio/valida
 import type {
   Cargo,
   DatosDeIngreso,
+  DatosDePuestaEnMarcha,
   JefeDeGrupo,
   PersonaConVinculos,
   Pertenencia,
@@ -66,6 +67,12 @@ export class GrupoInexistente extends ErrorDeNegocio {
   readonly grupoId: string
 }
 
+export class UnidadConPersonas extends ErrorDeNegocio {
+  constructor() {
+    super('No se puede cerrar una unidad que tiene personas con pertenencia vigente.')
+  }
+}
+
 /** El cargo no se puede asignar: el ambito no coincide con la entidad que se
  *  paso, la entidad no existe o esta cerrada, o ya estaba asignado igual. */
 export class CargoInvalido extends Error {
@@ -78,6 +85,38 @@ export class CargoInvalido extends Error {
 export class CambioDeAutoridadDenegado extends ErrorDeNegocio {
   constructor() {
     super('No podés administrar autoridades de ese ámbito.')
+  }
+}
+
+export class DatosDePuestaEnMarchaInvalidos extends ErrorDeNegocio {
+  constructor() {
+    super('Indicá una persona existente o los datos de una persona nueva.')
+  }
+}
+
+export class GrupoConJefatura extends ErrorDeNegocio {
+  constructor() {
+    super('El grupo ya tiene jefatura vigente; a partir de acá se autogestiona.')
+  }
+}
+
+export class PersonaDeOtroGrupo extends ErrorDeNegocio {
+  constructor() {
+    super(
+      'La persona ya pertenece a otro grupo. No la cargues de nuevo; corresponde pedir un pase entre grupos, que todavía no se puede iniciar desde esta pantalla.',
+    )
+  }
+}
+
+export class PersonaYaPerteneceAlGrupo extends ErrorDeNegocio {
+  constructor() {
+    super('La persona ya pertenece al grupo y no es dirigente de una unidad abierta.')
+  }
+}
+
+export class PersonaInexistente extends ErrorDeNegocio {
+  constructor() {
+    super('La persona indicada no existe.')
   }
 }
 
@@ -128,6 +167,7 @@ export interface ServicioDePersonas extends Personas {
   obtenerPersona(alcance: Alcance, personaId: string): Promise<PersonaConVinculos | null>
   /** Las personas con pertenencia vigente en ese grupo, ordenadas por apellido. */
   listarPersonas(alcance: Alcance, grupoId: string): Promise<readonly PersonaConVinculos[]>
+  cerrarUnidad(alcance: Alcance, grupoId: string, unidadId: string): Promise<void>
 
   /** Quién conduce cada grupo hoy. Es el directorio de la asociación —el
    *  complemento del árbol de distritos— y por eso no se filtra por alcance:
@@ -145,6 +185,7 @@ export interface ServicioDePersonas extends Personas {
 
   /** Le da a una persona un cargo en la entidad que corresponde a su ambito:
    *  un grupo, un distrito, o ninguna si es de la diocesis. */
+  ponerEnMarcha(alcance: Alcance, datos: DatosDePuestaEnMarcha): Promise<string>
   asignarCargo(datos: DatosDeAsignacionDeCargo): Promise<Cargo>
   asignarCargoComo(actor: Actor, datos: DatosDeAsignacionDeCargo): Promise<Cargo>
   revocarCargo(actor: Actor, cargoId: string): Promise<void>
@@ -212,6 +253,143 @@ function rolDelCargo(cargo: TipoDeCargo, ambitoId: string | null): RolConAmbito 
 export function crearServicioDePersonas(core: Core, estructura: Estructura): ServicioDePersonas {
   const registrarLectura = crearRegistradorDeLecturas(core)
 
+  core.eventos.suscribir('GrupoCerrado', async ({ grupoId, fecha }) => {
+    const hasta = laVispera(fecha)
+    const pertenenciasTerminadas = core.bd
+      .select({ id: pertenencias.id, personaId: pertenencias.personaId })
+      .from(pertenencias)
+      .where(
+        and(
+          eq(pertenencias.grupoId, grupoId),
+          lte(pertenencias.desde, fecha),
+          or(isNull(pertenencias.hasta), gte(pertenencias.hasta, fecha)),
+        ),
+      )
+      .all()
+    const idsDePertenencias = pertenenciasTerminadas.map(({ id }) => id)
+    const personaIds = [...new Set(pertenenciasTerminadas.map(({ personaId }) => personaId))]
+    const idsDeCargos = core.bd
+      .select({ id: tablaDeCargos.id })
+      .from(tablaDeCargos)
+      .where(
+        and(
+          eq(tablaDeCargos.ambitoId, grupoId),
+          isNull(tablaDeCargos.revocadoEn),
+          lte(tablaDeCargos.desde, fecha),
+          or(isNull(tablaDeCargos.hasta), gte(tablaDeCargos.hasta, fecha)),
+        ),
+      )
+      .all()
+      .map(({ id }) => id)
+    const idsDeSecretarias = core.bd
+      .select({ id: equipos.id })
+      .from(equipos)
+      .where(
+        and(
+          eq(equipos.tipo, 'secretaria'),
+          eq(equipos.ambitoTipo, 'grupo'),
+          eq(equipos.ambitoId, grupoId),
+        ),
+      )
+      .all()
+      .map(({ id }) => id)
+    const idsDeIntegrantes = idsDeSecretarias.length
+      ? core.bd
+          .select({ id: integrantesDeEquipo.id })
+          .from(integrantesDeEquipo)
+          .where(
+            and(
+              inArray(integrantesDeEquipo.equipoId, idsDeSecretarias),
+              isNull(integrantesDeEquipo.revocadoEn),
+              lte(integrantesDeEquipo.desde, fecha),
+              or(isNull(integrantesDeEquipo.hasta), gte(integrantesDeEquipo.hasta, fecha)),
+            ),
+          )
+          .all()
+          .map(({ id }) => id)
+      : []
+    if (idsDePertenencias.length + idsDeCargos.length + idsDeIntegrantes.length === 0) return
+
+    const ahora = core.reloj.ahora()
+    core.bd.transaction((tx) => {
+      if (idsDePertenencias.length) {
+        tx.update(pertenencias)
+          .set({ hasta, actualizadoEn: ahora })
+          .where(inArray(pertenencias.id, idsDePertenencias))
+          .run()
+      }
+      if (idsDeCargos.length) {
+        tx.update(tablaDeCargos)
+          .set({ hasta, actualizadoEn: ahora })
+          .where(inArray(tablaDeCargos.id, idsDeCargos))
+          .run()
+      }
+      if (idsDeIntegrantes.length) {
+        tx.update(integrantesDeEquipo)
+          .set({ hasta, actualizadoEn: ahora })
+          .where(inArray(integrantesDeEquipo.id, idsDeIntegrantes))
+          .run()
+      }
+      core.auditoria.registrar(
+        {
+          actorPersonaId: null,
+          origenInterno: 'GrupoCerrado',
+          modulo: 'personas',
+          accion: 'terminarVinculosDelGrupo',
+          grupoId,
+          entidadTipo: 'grupo',
+          entidadId: grupoId,
+          resumen: {
+            pertenencias: idsDePertenencias.length,
+            cargos: idsDeCargos.length,
+            secretarias: idsDeIntegrantes.length,
+          },
+        },
+        tx,
+      )
+    })
+    if (personaIds.length)
+      await core.eventos.publicar('PertenenciasTerminadas', { personaIds, fecha })
+  })
+
+  core.eventos.suscribir('DistritoCerrado', ({ distritoId, fecha }) => {
+    const ids = core.bd
+      .select({ id: tablaDeCargos.id })
+      .from(tablaDeCargos)
+      .where(
+        and(
+          eq(tablaDeCargos.cargo, 'comisionadoDeDistrito'),
+          eq(tablaDeCargos.ambitoId, distritoId),
+          isNull(tablaDeCargos.revocadoEn),
+          lte(tablaDeCargos.desde, fecha),
+          or(isNull(tablaDeCargos.hasta), gte(tablaDeCargos.hasta, fecha)),
+        ),
+      )
+      .all()
+      .map(({ id }) => id)
+    if (!ids.length) return
+
+    const ahora = core.reloj.ahora()
+    core.bd.transaction((tx) => {
+      tx.update(tablaDeCargos)
+        .set({ hasta: laVispera(fecha), actualizadoEn: ahora })
+        .where(inArray(tablaDeCargos.id, ids))
+        .run()
+      core.auditoria.registrar(
+        {
+          actorPersonaId: null,
+          origenInterno: 'DistritoCerrado',
+          modulo: 'personas',
+          accion: 'terminarCargoDeComisionado',
+          entidadTipo: 'distrito',
+          entidadId: distritoId,
+          resumen: { cargos: ids.length, fecha },
+        },
+        tx,
+      )
+    })
+  })
+
   async function validarAsignacionDeCargo(datos: DatosDeAsignacionDeCargo): Promise<void> {
     // Que la entidad exista y siga abierta lo verifica estructura, no una
     // foreign key: sus tablas son de otro modulo. Es la misma perdida
@@ -228,6 +406,20 @@ export function crearServicioDePersonas(core: Core, estructura: Estructura): Ser
       if (!(await estructura.obtenerGrupo(datos.ambitoId))) {
         throw new CargoInvalido(`${nombre}: el grupo no existe o esta cerrado.`)
       }
+      const hoy = aFechaDeCalendario(core.reloj.ahora())
+      const pertenencia = core.bd
+        .select({ id: pertenencias.id })
+        .from(pertenencias)
+        .where(
+          and(
+            eq(pertenencias.personaId, datos.personaId),
+            eq(pertenencias.grupoId, datos.ambitoId),
+            lte(pertenencias.desde, hoy),
+            or(isNull(pertenencias.hasta), gte(pertenencias.hasta, hoy)),
+          ),
+        )
+        .get()
+      if (!pertenencia) throw new CargoInvalido(`${nombre}: la persona no pertenece al grupo.`)
     } else if (!(await estructura.distritoEstaAbierto(datos.ambitoId))) {
       throw new CargoInvalido(`${nombre}: el distrito no existe o esta cerrado.`)
     }
@@ -502,6 +694,251 @@ export function crearServicioDePersonas(core: Core, estructura: Estructura): Ser
       })
     },
 
+    async ponerEnMarcha(alcance, datos) {
+      if (!puedeAdministrarEstructura(alcance.actor)) throw new CambioDeAutoridadDenegado()
+      const grupo = await estructura.obtenerGrupo(datos.grupoId)
+      if (!grupo) throw new GrupoInexistente(datos.grupoId)
+
+      const ahora = core.reloj.ahora()
+      const fecha = aFechaDeCalendario(ahora)
+      const jefatura = core.bd
+        .select({ id: tablaDeCargos.id })
+        .from(tablaDeCargos)
+        .where(
+          and(
+            eq(tablaDeCargos.cargo, 'jefeDeGrupo'),
+            eq(tablaDeCargos.ambitoId, datos.grupoId),
+            isNull(tablaDeCargos.revocadoEn),
+            lte(tablaDeCargos.desde, fecha),
+            or(isNull(tablaDeCargos.hasta), gte(tablaDeCargos.hasta, fecha)),
+          ),
+        )
+        .get()
+      if (jefatura) throw new GrupoConJefatura()
+
+      const personaNueva = datos.datosDePersona
+      const personaIdExistente = datos.personaId
+      if ((personaNueva === undefined) === (personaIdExistente === undefined)) {
+        throw new DatosDePuestaEnMarchaInvalidos()
+      }
+
+      let persona: Persona
+      let crearFicha = false
+      if (personaNueva !== undefined) {
+        const problemas = validarPersona(personaNueva, ahora)
+        if (problemas.length) throw new DatosInvalidos(problemas)
+        const numeroDeDocumento = normalizarNumero(personaNueva.numeroDeDocumento)
+        const repetida = core.bd
+          .select({ id: personas.id })
+          .from(personas)
+          .where(
+            and(
+              eq(personas.tipoDeDocumento, personaNueva.tipoDeDocumento),
+              eq(personas.numeroDeDocumento, numeroDeDocumento),
+            ),
+          )
+          .get()
+        if (repetida) {
+          const pertenenciaActual = core.bd
+            .select({ grupoId: pertenencias.grupoId })
+            .from(pertenencias)
+            .where(
+              and(
+                eq(pertenencias.personaId, repetida.id),
+                lte(pertenencias.desde, fecha),
+                or(isNull(pertenencias.hasta), gte(pertenencias.hasta, fecha)),
+              ),
+            )
+            .get()
+          if (pertenenciaActual && pertenenciaActual.grupoId !== datos.grupoId) {
+            throw new PersonaDeOtroGrupo()
+          }
+          throw new DocumentoDuplicado(personaNueva.tipoDeDocumento, numeroDeDocumento)
+        }
+        persona = {
+          ...personaNueva,
+          id: core.nuevoId('persona'),
+          numeroDeDocumento,
+          nombres: personaNueva.nombres.trim(),
+          apellidos: personaNueva.apellidos.trim(),
+          domicilio: personaNueva.domicilio.trim(),
+          telefonoDeContacto: personaNueva.telefonoDeContacto.trim(),
+          creadoEn: ahora,
+          actualizadoEn: ahora,
+        }
+        crearFicha = true
+      } else if (personaIdExistente !== undefined) {
+        const existente = core.bd
+          .select()
+          .from(personas)
+          .where(eq(personas.id, personaIdExistente))
+          .get()
+        if (!existente) throw new PersonaInexistente()
+        persona = existente
+      } else {
+        throw new DatosDePuestaEnMarchaInvalidos()
+      }
+
+      const pertenenciaExistente = core.bd
+        .select({
+          id: pertenencias.id,
+          grupoId: pertenencias.grupoId,
+          categoria: pertenencias.categoria,
+          unidadId: pertenencias.unidadId,
+        })
+        .from(pertenencias)
+        .where(
+          and(
+            eq(pertenencias.personaId, persona.id),
+            lte(pertenencias.desde, fecha),
+            or(isNull(pertenencias.hasta), gte(pertenencias.hasta, fecha)),
+          ),
+        )
+        .get()
+      if (pertenenciaExistente?.grupoId !== undefined) {
+        if (pertenenciaExistente.grupoId !== datos.grupoId) throw new PersonaDeOtroGrupo()
+        if (pertenenciaExistente.categoria !== 'activo' || !pertenenciaExistente.unidadId) {
+          throw new PersonaYaPerteneceAlGrupo()
+        }
+      }
+      const reutilizarPertenencia = pertenenciaExistente !== undefined
+
+      const nombreDeUnidad = datos.nombreDeUnidad.trim()
+      const unidadExistente = grupo.unidades.find(
+        (unidad) => unidad.rama === datos.rama && unidad.nombre === nombreDeUnidad,
+      )
+      if (unidadExistente && unidadExistente.sexo !== datos.sexo) {
+        throw new DatosInvalidos([
+          { campo: 'unidad', mensaje: 'La unidad existente tiene otro sexo.' },
+        ])
+      }
+      const unidad =
+        unidadExistente ??
+        (await estructura.abrirUnidadParaPuestaEnMarcha(alcance, {
+          grupoId: datos.grupoId,
+          rama: datos.rama,
+          sexo: datos.sexo,
+          nombre: datos.nombreDeUnidad,
+        }))
+      const ingreso: DatosDeIngreso = {
+        grupoId: datos.grupoId,
+        categoria: 'activo',
+        unidadId: unidad.id,
+        desde: fecha,
+        cargos: [{ cargo: 'jefeDeGrupo', hasta: null }],
+      }
+      const problemasDeIngreso = validarIngreso(ingreso, [...grupo.unidades, unidad], ahora)
+      if (problemasDeIngreso.length) throw new DatosInvalidos(problemasDeIngreso)
+
+      const pertenencia: Pertenencia = {
+        id: core.nuevoId('pertenencia'),
+        personaId: persona.id,
+        grupoId: datos.grupoId,
+        categoria: 'activo',
+        unidadId: unidad.id,
+        desde: fecha,
+        hasta: null,
+        creadoEn: ahora,
+        actualizadoEn: ahora,
+      }
+      const cargo: Cargo = {
+        id: core.nuevoId('cargo'),
+        personaId: persona.id,
+        ambitoId: datos.grupoId,
+        cargo: 'jefeDeGrupo',
+        desde: fecha,
+        hasta: null,
+        revocadoEn: null,
+        creadoEn: ahora,
+        actualizadoEn: ahora,
+      }
+
+      core.bd.transaction((tx) => {
+        const jefaturaActual = tx
+          .select({ id: tablaDeCargos.id })
+          .from(tablaDeCargos)
+          .where(
+            and(
+              eq(tablaDeCargos.cargo, 'jefeDeGrupo'),
+              eq(tablaDeCargos.ambitoId, datos.grupoId),
+              isNull(tablaDeCargos.revocadoEn),
+              lte(tablaDeCargos.desde, fecha),
+              or(isNull(tablaDeCargos.hasta), gte(tablaDeCargos.hasta, fecha)),
+            ),
+          )
+          .get()
+        if (jefaturaActual) throw new GrupoConJefatura()
+
+        const pertenenciaActual = tx
+          .select({
+            id: pertenencias.id,
+            grupoId: pertenencias.grupoId,
+            categoria: pertenencias.categoria,
+            unidadId: pertenencias.unidadId,
+          })
+          .from(pertenencias)
+          .where(
+            and(
+              eq(pertenencias.personaId, persona.id),
+              lte(pertenencias.desde, fecha),
+              or(isNull(pertenencias.hasta), gte(pertenencias.hasta, fecha)),
+            ),
+          )
+          .get()
+        if (reutilizarPertenencia) {
+          if (
+            pertenenciaActual?.id !== pertenenciaExistente?.id ||
+            pertenenciaActual.grupoId !== datos.grupoId ||
+            pertenenciaActual.categoria !== 'activo' ||
+            !pertenenciaActual.unidadId
+          ) {
+            throw new PersonaYaPerteneceAlGrupo()
+          }
+        } else if (pertenenciaActual) {
+          if (pertenenciaActual.grupoId !== datos.grupoId) throw new PersonaDeOtroGrupo()
+          throw new PersonaYaPerteneceAlGrupo()
+        }
+
+        if (crearFicha) {
+          const repetida = tx
+            .select({ id: personas.id })
+            .from(personas)
+            .where(
+              and(
+                eq(personas.tipoDeDocumento, persona.tipoDeDocumento),
+                eq(personas.numeroDeDocumento, persona.numeroDeDocumento),
+              ),
+            )
+            .get()
+          if (repetida) {
+            throw new DocumentoDuplicado(persona.tipoDeDocumento, persona.numeroDeDocumento)
+          }
+          tx.insert(personas).values(persona).run()
+        } else if (
+          !tx.select({ id: personas.id }).from(personas).where(eq(personas.id, persona.id)).get()
+        ) {
+          throw new PersonaInexistente()
+        }
+        if (!reutilizarPertenencia) tx.insert(pertenencias).values(pertenencia).run()
+        tx.insert(tablaDeCargos).values(cargo).run()
+        core.auditoria.registrar(
+          {
+            actorPersonaId: alcance.actor.personaId,
+            modulo: 'personas',
+            accion: 'ponerEnMarcha',
+            elevado: alcance.actor.estaElevado,
+            grupoId: datos.grupoId,
+            entidadTipo: 'persona',
+            entidadId: persona.id,
+            objetivoPersonaId: persona.id,
+            resumen: { unidadId: unidad.id, personaCreada: crearFicha },
+          },
+          tx,
+        )
+      })
+      return persona.id
+    },
+
     async crearPersona(alcance, datos, ingreso) {
       if (!puedeAdministrarPlantelDeGrupo(alcance.actor, ingreso.grupoId)) {
         throw new CambioDeAutoridadDenegado()
@@ -603,6 +1040,27 @@ export function crearServicioDePersonas(core: Core, estructura: Estructura): Ser
 
       // Recién creada: todavía no integra ningún equipo.
       return { ...persona, pertenencia, cargos: cargosDeLaPersona, equipos: [] }
+    },
+
+    async cerrarUnidad(alcance, grupoId, unidadId) {
+      if (!puedeAdministrarPlantelDeGrupo(alcance.actor, grupoId)) {
+        throw new CambioDeAutoridadDenegado()
+      }
+      const fecha = aFechaDeCalendario(core.reloj.ahora())
+      const personaVigente = core.bd
+        .select({ id: pertenencias.id })
+        .from(pertenencias)
+        .where(
+          and(
+            eq(pertenencias.grupoId, grupoId),
+            eq(pertenencias.unidadId, unidadId),
+            lte(pertenencias.desde, fecha),
+            or(isNull(pertenencias.hasta), gte(pertenencias.hasta, fecha)),
+          ),
+        )
+        .get()
+      if (personaVigente) throw new UnidadConPersonas()
+      await estructura.cerrarUnidad(alcance, grupoId, unidadId)
     },
 
     async editarPersona(alcance, personaId, datos) {

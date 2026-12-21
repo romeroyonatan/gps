@@ -22,6 +22,7 @@ const TAREAS = [
 /** Más sigue encendida adentro de lo que agrupa: Plantel y Auditoría. */
 const debajoDeMas = (id: string) => [
   `/grupos/${id}/plantel`,
+  `/grupos/${id}/unidades`,
   `/grupos/${id}/auditoria`,
   `/grupos/${id}/eventos`,
 ]

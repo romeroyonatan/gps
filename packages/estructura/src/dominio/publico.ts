@@ -1,5 +1,20 @@
 import type { Actor, Alcance } from '@gps/core'
-import type { Distrito, Grupo, GrupoConUnidades } from './modelos'
+import type { Distrito, Grupo, GrupoConUnidades, SexoDeUnidad, Unidad } from './modelos'
+import type { Rama } from './ramas'
+
+export interface TramoDeDistritoDeGrupo {
+  readonly grupoId: string
+  readonly distritoId: string
+  readonly desde: string
+  readonly hasta: string | null
+}
+
+declare module '@gps/core' {
+  interface Eventos {
+    GrupoCerrado: { readonly grupoId: string; readonly fecha: string }
+    DistritoCerrado: { readonly distritoId: string; readonly fecha: string }
+  }
+}
 
 /** Lo que estructura le publica a los otros modulos, y nada mas.
  *
@@ -44,6 +59,20 @@ export interface Estructura {
    *  agrupar por el. Cerrados incluidos por lo mismo que los grupos: lo que se
    *  factura en un periodo no se borra cuando el distrito deja de existir. */
   listarDistritosSinGrupos(): Promise<readonly Distrito[]>
+
+  /** Todos los períodos históricos de distrito de los grupos, incluso los cerrados. */
+  historialDeDistritosDeGrupos(): Promise<readonly TramoDeDistritoDeGrupo[]>
+
+  /** Abre la primera unidad durante la puesta en marcha. Sólo se usa desde
+   * personas; no tiene mutation propia, porque la política de Administración
+   * depende de que el grupo todavía no tenga jefatura vigente. */
+  abrirUnidadParaPuestaEnMarcha(
+    alcance: Alcance,
+    datos: { grupoId: string; rama: Rama; sexo: SexoDeUnidad; nombre: string },
+  ): Promise<Unidad>
+
+  /** Cierra una unidad vacía. Personas verifica primero sus pertenencias vigentes. */
+  cerrarUnidad(alcance: Alcance, grupoId: string, unidadId: string): Promise<void>
 
   /** Los ids de los grupos que estaban abiertos el dia `fecha` (aaaa-mm-dd).
    *  Cerrado ese mismo dia todavia cuenta como abierto, igual que estaVigente

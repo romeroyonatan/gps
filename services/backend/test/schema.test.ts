@@ -152,6 +152,72 @@ describe('tesoreria en el esquema compuesto', () => {
   })
 })
 
+describe('puesta en marcha en el esquema compuesto', () => {
+  test('crea la primera unidad y jefatura desde la mutation', async () => {
+    const { esquema, contexto } = await componer(
+      config,
+      crearBd(':memory:'),
+      sellador,
+      crearAlmacenamientoEnMemoria(),
+      crearConversorDeImagenes(),
+    )
+    const alcance = alcanceSinLimites('admin')
+    const distrito = await contexto.estructura.crearDistrito(alcance, {
+      numero: 1,
+      zona: 'Norte',
+    })
+    const grupo = await contexto.estructura.crearGrupo(alcance, {
+      numero: 1,
+      nombre: 'Uno',
+      distritoId: distrito.id,
+    })
+
+    const puesta = await execute({
+      schema: esquema,
+      document: parse(`
+        mutation PonerEnMarcha($grupoId: ID!) {
+          ponerEnMarcha(
+            grupoId: $grupoId
+            rama: lobatos
+            sexo: mixta
+            nombreDeUnidad: "Manada"
+            datosDePersona: {
+              tipoDeDocumento: dni
+              numeroDeDocumento: "30111222"
+              nombres: "Ana"
+              apellidos: "Pérez"
+              fechaDeNacimiento: "1950-01-01"
+              domicilio: "Av. Siempre Viva 742"
+              telefonoDeContacto: "11 5555-1234"
+            }
+          )
+        }
+      `),
+      variableValues: { grupoId: grupo.id },
+      contextValue: { ...contexto, actor: alcance.actor, alcance },
+    })
+    const personas = await execute({
+      schema: esquema,
+      document: parse(
+        `{ personas(grupoId: "${grupo.id}") { id pertenencia { categoria unidadId } cargos { cargo } } }`,
+      ),
+      contextValue: { ...contexto, actor: alcance.actor, alcance },
+    })
+
+    expect(puesta.errors).toBeUndefined()
+    expect(puesta.data).toEqual({ ponerEnMarcha: expect.any(String) })
+    expect(personas.data).toMatchObject({
+      personas: [
+        {
+          id: expect.any(String),
+          pertenencia: { categoria: 'activo', unidadId: expect.any(String) },
+          cargos: [{ cargo: 'jefeDeGrupo' }],
+        },
+      ],
+    })
+  })
+})
+
 describe('afiliacion en el esquema compuesto', () => {
   test('la query declaraciones existe y responde vacia sin datos', async () => {
     const resultado = await consultar('{ declaraciones(grupoId: "grupo_1") { fecha periodo } }')

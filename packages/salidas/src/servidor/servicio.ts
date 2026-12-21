@@ -3,7 +3,7 @@ import { type Actor, type Alcance, type Core, crearRegistradorDeLecturas } from 
 import { tieneRol } from '@gps/core/roles'
 import type { Estructura } from '@gps/estructura/dominio'
 import type { Personas, TipoDeCargo } from '@gps/personas/dominio'
-import { eq } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import { firmantesRequeridos } from '../dominio/firmas'
 import type {
   Adjunto,
@@ -32,7 +32,7 @@ import { crearOperacionesDeEmision } from './emision'
 import { crearOperacionesDeEventos } from './eventos'
 import { crearOperacionesDeFirma, type EstadoDeFirma } from './firmas'
 import { armarPdfDelPermiso } from './pdf-del-permiso'
-import { actas } from './tablas'
+import { actas, permisos } from './tablas'
 
 /** El permiso no es del alcance de quien pide -o no existe, que se responde
  *  igual: un permiso ajeno no se distingue de uno inexistente-. */
@@ -151,26 +151,39 @@ export function crearServicioDeSalidas(
     }
   }
 
-  async function puedeLeer(alcance: Alcance, grupoId: string): Promise<boolean> {
-    if (!puedeVerPermisoDelGrupo(alcance, grupoId)) return false
-    if (
-      alcance.esAdministrador ||
-      tieneRol(
-        alcance.actor,
-        ['jefeDeGrupo', 'secretariaDeGrupo', 'directorDeGrupo'],
-        'grupo',
-        grupoId,
+  async function puedeLeer(
+    alcance: Alcance,
+    grupoId: string,
+    distritoDeEmision?: string | null,
+  ): Promise<boolean> {
+    if (puedeVerPermisoDelGrupo(alcance, grupoId)) {
+      if (
+        alcance.esAdministrador ||
+        tieneRol(
+          alcance.actor,
+          ['jefeDeGrupo', 'secretariaDeGrupo', 'directorDeGrupo'],
+          'grupo',
+          grupoId,
+        )
       )
-    )
-      return true
-    const grupo = await estructura.obtenerGrupo(grupoId)
+        return true
+      const grupo = await estructura.obtenerGrupo(grupoId)
+      if (
+        grupo &&
+        tieneRol(alcance.actor, ['comisionadoDeDistrito'], 'distrito', grupo.distritoId)
+      ) {
+        return true
+      }
+    }
     return (
-      !!grupo && tieneRol(alcance.actor, ['comisionadoDeDistrito'], 'distrito', grupo.distritoId)
+      distritoDeEmision != null &&
+      tieneRol(alcance.actor, ['comisionadoDeDistrito'], 'distrito', distritoDeEmision)
     )
   }
 
   async function exigirVer(alcance: Alcance, permisoId: string): Promise<void> {
-    if (!(await puedeLeer(alcance, await grupoDe(permisoId)))) {
+    const permiso = await consultas.obtenerPermiso(permisoId)
+    if (!permiso || !(await puedeLeer(alcance, permiso.grupoId, permiso.distritoId))) {
       throw new PermisoFueraDeAlcance()
     }
   }
@@ -192,6 +205,45 @@ export function crearServicioDeSalidas(
     }
 
   const operacionesDeEventos = crearOperacionesDeEventos(core, estructura)
+  core.eventos.suscribir('GrupoCerrado', ({ grupoId, fecha }) => {
+    core.bd.transaction((tx) => {
+      const pendientes = tx
+        .select({ id: permisos.id, estado: permisos.estado })
+        .from(permisos)
+        .where(
+          and(eq(permisos.grupoId, grupoId), inArray(permisos.estado, ['borrador', 'emitido'])),
+        )
+        .all()
+      if (!pendientes.length) return
+
+      const ahora = core.reloj.ahora()
+      tx.update(permisos)
+        .set({ estado: 'anulado', actualizadoEn: ahora })
+        .where(
+          inArray(
+            permisos.id,
+            pendientes.map(({ id }) => id),
+          ),
+        )
+        .run()
+      for (const permiso of pendientes) {
+        core.auditoria.registrar(
+          {
+            actorPersonaId: null,
+            origenInterno: 'GrupoCerrado',
+            modulo: 'salidas',
+            accion: 'anularPermisoPorCierreDeGrupo',
+            elevado: false,
+            grupoId,
+            entidadTipo: 'permiso',
+            entidadId: permiso.id,
+            resumen: { estadoAnterior: permiso.estado, fecha },
+          },
+          tx,
+        )
+      }
+    })
+  })
   return {
     ...operacionesDeEventos,
     ...crearOperacionesDeActas(core, estructura, personas, archivos, borradores),
@@ -242,10 +294,14 @@ export function crearServicioDeSalidas(
 
     async firmarEnApp(alcance, permisoId, cargo, trazos) {
       await exigirVer(alcance, permisoId)
-      const grupo = await estructura.obtenerGrupo(await grupoDe(permisoId))
-      const requerido = grupo
-        ? firmantesRequeridos(grupo.id, grupo.distritoId).find((uno) => uno.cargo === cargo)
-        : undefined
+      const permiso = await consultas.obtenerPermiso(permisoId)
+      if (!permiso) throw new PermisoFueraDeAlcance()
+      const distritoId =
+        permiso.distritoId ?? (await estructura.obtenerGrupo(permiso.grupoId))?.distritoId
+      const requerido =
+        distritoId === undefined
+          ? undefined
+          : firmantesRequeridos(permiso.grupoId, distritoId).find((uno) => uno.cargo === cargo)
       // Si el cargo ni siquiera firma permisos, lo rechaza el servicio con su
       // mensaje -no es un problema de permisos-; lo que se deniega aca es
       // firmar por un cargo que si firma y que quien pide no ocupa.
@@ -256,12 +312,17 @@ export function crearServicioDeSalidas(
     },
 
     async listarPermisos(alcance, grupoId) {
-      if (!(await puedeLeer(alcance, grupoId))) return []
-      return consultas.listarPermisos(grupoId)
+      if (await puedeLeer(alcance, grupoId)) return consultas.listarPermisos(grupoId)
+      const permisos = await consultas.listarPermisos(grupoId)
+      const visibles = []
+      for (const permiso of permisos) {
+        if (await puedeLeer(alcance, grupoId, permiso.distritoId)) visibles.push(permiso)
+      }
+      return visibles
     },
     async obtenerPermiso(alcance, permisoId) {
       const permiso = await consultas.obtenerPermiso(permisoId)
-      if (!permiso || !(await puedeLeer(alcance, permiso.grupoId))) return null
+      if (!permiso || !(await puedeLeer(alcance, permiso.grupoId, permiso.distritoId))) return null
       registrarLectura({
         actorPersonaId: alcance.actor.personaId,
         modulo: 'salidas',
@@ -277,13 +338,15 @@ export function crearServicioDeSalidas(
     listarAdjuntos: leyendo(consultas.listarAdjuntos),
 
     async pdfDelPermiso(alcance, permisoId) {
-      const grupoId = await grupoDe(permisoId)
-      if (!(await puedeLeer(alcance, grupoId))) throw new PermisoFueraDeAlcance()
+      const permiso = await consultas.obtenerPermiso(permisoId)
+      if (!permiso || !(await puedeLeer(alcance, permiso.grupoId, permiso.distritoId))) {
+        throw new PermisoFueraDeAlcance()
+      }
       registrarLectura({
         actorPersonaId: alcance.actor.personaId,
         modulo: 'salidas',
         accion: 'permiso.pdf',
-        grupoId,
+        grupoId: permiso.grupoId,
         entidadTipo: 'permiso',
         entidadId: permisoId,
       })

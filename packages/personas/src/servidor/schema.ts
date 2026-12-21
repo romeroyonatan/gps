@@ -1,5 +1,6 @@
 import { alcanceDe } from '@gps/core'
 import { type Builder, enumCompartido } from '@gps/core/graphql'
+import { RAMAS } from '@gps/estructura/dominio'
 import { TIPOS_DE_CARGO, type TipoDeCargo } from '../dominio/cargos'
 import { CATEGORIAS, type Categoria } from '../dominio/categorias'
 import { TIPOS_DE_DOCUMENTO } from '../dominio/documentos'
@@ -10,6 +11,7 @@ import type {
   Cargo,
   DatosDeCargo,
   DatosDeIngreso,
+  DatosDePuestaEnMarcha,
   JefeDeGrupo,
   PersonaConVinculos,
   Pertenencia,
@@ -45,6 +47,18 @@ export function registrarSchema(builder: Builder): void {
     'TipoDeCargo',
     TIPOS_DE_CARGO.map((cargo) => cargo.id),
     'Los cargos de la asociacion.',
+  )
+  const RamaRef = enumCompartido(
+    builder,
+    'Rama',
+    RAMAS.map((rama) => rama.id),
+    'Ramas en que la asociacion divide a sus miembros por edad.',
+  )
+  const SexoDeUnidadRef = enumCompartido(
+    builder,
+    'SexoDeUnidad',
+    ['masculina', 'femenina', 'mixta'],
+    'Como esta compuesta una unidad. Es un hecho del grupo, no de sus personas.',
   )
 
   // No expone grupoId: la query ya filtra por grupo, y devolverlo en cada fila
@@ -221,6 +235,36 @@ export function registrarSchema(builder: Builder): void {
     }),
   )
 
+  builder.mutationField('ponerEnMarcha', (t) =>
+    t.field({
+      type: 'ID',
+      description: 'Abre la primera unidad y designa a la jefatura de un grupo sin jefe vigente.',
+      args: {
+        grupoId: t.arg.id({ required: true }),
+        rama: t.arg({ type: RamaRef, required: true }),
+        sexo: t.arg({ type: SexoDeUnidadRef, required: true }),
+        nombreDeUnidad: t.arg.string({ required: true }),
+        personaId: t.arg.id(),
+        datosDePersona: t.arg({ type: DatosDePersonaRef }),
+      },
+      resolve: async (_padre, args, contexto) => {
+        const datos: DatosDePuestaEnMarcha = {
+          grupoId: String(args.grupoId),
+          rama: args.rama,
+          sexo: args.sexo,
+          nombreDeUnidad: args.nombreDeUnidad,
+          ...(args.personaId === undefined || args.personaId === null
+            ? {}
+            : { personaId: String(args.personaId) }),
+          ...(args.datosDePersona === undefined || args.datosDePersona === null
+            ? {}
+            : { datosDePersona: args.datosDePersona }),
+        }
+        return await contexto.personas.ponerEnMarcha(alcanceDe(contexto), datos)
+      },
+    }),
+  )
+
   // Devuelven Boolean y no la persona: la pantalla invalida la nomina del
   // grupo, que es de donde sale todo lo que muestra. Lo mismo que revocarCargo.
   builder.mutationField('editarPersona', (t) =>
@@ -235,6 +279,24 @@ export function registrarSchema(builder: Builder): void {
           alcanceDe(contexto),
           String(args.personaId),
           args.datos,
+        )
+        return true
+      },
+    }),
+  )
+
+  builder.mutationField('cerrarUnidad', (t) =>
+    t.boolean({
+      description: 'Cierra una unidad sólo si no tiene personas con pertenencia vigente.',
+      args: {
+        grupoId: t.arg.id({ required: true }),
+        unidadId: t.arg.id({ required: true }),
+      },
+      resolve: async (_padre, args, contexto) => {
+        await contexto.personas.cerrarUnidad(
+          alcanceDe(contexto),
+          String(args.grupoId),
+          String(args.unidadId),
         )
         return true
       },

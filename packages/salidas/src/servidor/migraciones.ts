@@ -12,6 +12,9 @@ import eventosCompartidos from '../../migraciones/0006_eventos-compartidos.sql' 
 import retiroDeAviso from '../../migraciones/0007_retiro-de-aviso.sql' with { type: 'text' }
 import actas from '../../migraciones/0008_actas.sql' with { type: 'text' }
 import revision from '../../migraciones/0009_revision-del-evento.sql' with { type: 'text' }
+import distritoDelPermiso from '../../migraciones/0010_distrito-del-permiso.sql' with {
+  type: 'text',
+}
 
 /** Las migraciones del modulo, en orden. Agregar una es generarla con
  *  `bunx drizzle-kit generate --name <x>` y sumarle una linea a esta lista. */
@@ -26,4 +29,5 @@ export const migraciones: readonly Migracion[] = [
   { nombre: '0007_retiro-de-aviso', sql: retiroDeAviso },
   { nombre: '0008_actas', sql: actas },
   { nombre: '0009_revision-del-evento', sql: revision },
+  { nombre: '0010_distrito-del-permiso', sql: distritoDelPermiso },
 ]

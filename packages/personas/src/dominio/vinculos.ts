@@ -1,9 +1,10 @@
 import type { Marcas } from '@gps/core'
 import { aFechaDeCalendario, esFechaDeCalendario } from '@gps/core/fechas'
+import type { Rama, SexoDeUnidad } from '@gps/estructura/dominio'
 import type { TipoDeCargo } from './cargos'
 import type { Categoria } from './categorias'
 import type { IntegranteDeEquipo, TipoDeEquipo } from './equipos'
-import type { Persona } from './modelos'
+import type { DatosDePersona, Persona } from './modelos'
 import type { Problema } from './validaciones'
 
 /** La pertenencia de una persona a un grupo. Es un hecho propio y continuo, con
@@ -83,6 +84,18 @@ export type DatosDeCargo = Omit<
 export interface DatosDeIngreso
   extends Omit<Pertenencia, 'id' | 'personaId' | 'hasta' | keyof Marcas> {
   readonly cargos: readonly DatosDeCargo[]
+}
+
+/** Los datos de quien dirige un grupo desde su puesta en marcha. Se indica una
+ * persona existente o los datos para crearla; el resto del vínculo lo decide
+ * el servicio a partir del reloj y de la unidad que se abre. */
+export interface DatosDePuestaEnMarcha {
+  readonly grupoId: string
+  readonly rama: Rama
+  readonly sexo: SexoDeUnidad
+  readonly nombreDeUnidad: string
+  readonly personaId?: string
+  readonly datosDePersona?: DatosDePersona
 }
 
 /** Si la persona puede cambiar de unidad por la pantalla de cambio de rama.

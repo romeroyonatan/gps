@@ -35,6 +35,7 @@ export type {
   Cargo,
   DatosDeCargo,
   DatosDeIngreso,
+  DatosDePuestaEnMarcha,
   JefeDeGrupo,
   PersonaConVinculos,
   Pertenencia,
