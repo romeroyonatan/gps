@@ -7,6 +7,7 @@ import {
 } from '@gps/personas/dominio'
 import { useState } from 'react'
 import { COLOR_DE_RAMA } from '../ramas'
+import { Filtros } from '../ui'
 
 export type UnidadAbierta = Pick<Unidad, 'id' | 'rama' | 'nombre' | 'sexo'>
 
@@ -31,6 +32,7 @@ export function Unidades(props: {
   problema?: string
   /** Qué dice el encabezado cuando nadie eligió todavía. */
   etiqueta?: string
+  directa?: boolean
   /** Qué se lee cuando no hay ninguna unidad elegida ni sugerida. En el alta
    *  es que ninguna le corresponde por edad; en el cambio de rama es que
    *  todavía no se eligió. */
@@ -46,6 +48,26 @@ export function Unidades(props: {
       <p className="rounded-lg border border-dashed border-line-strong p-4 text-sm text-ink-muted">
         El grupo todavía no abrió ninguna unidad. Sólo podés cargar adherentes.
       </p>
+    )
+  }
+
+  if (props.directa) {
+    return (
+      <fieldset>
+        <legend className="mb-1.5 text-sm font-semibold">{props.etiqueta ?? 'Unidad'}</legend>
+        <Filtros
+          opciones={props.unidades.map((unidad) => {
+            const rama = ramaDelCatalogo(unidad.rama)
+            return {
+              id: unidad.id,
+              etiqueta: rama ? `${unidad.nombre} ${etiquetaDeEdades(rama)}` : unidad.nombre,
+            }
+          })}
+          valor={actual?.id ?? ''}
+          onElegir={props.onElegir}
+        />
+        {props.problema && <p className="mt-1.5 text-sm text-danger">{props.problema}</p>}
+      </fieldset>
     )
   }
 

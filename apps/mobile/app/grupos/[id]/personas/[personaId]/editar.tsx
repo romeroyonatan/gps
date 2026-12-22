@@ -33,6 +33,7 @@ export default function Pantalla() {
           fechaDeNacimiento: persona.fechaDeNacimiento,
           domicilio: persona.domicilio,
           telefonoDeContacto: persona.telefonoDeContacto,
+          responsable: persona.responsable,
         }
 
         function enviar() {

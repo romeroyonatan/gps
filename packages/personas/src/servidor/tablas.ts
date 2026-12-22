@@ -39,6 +39,7 @@ export const personas = sqliteTable(
     fechaDeNacimiento: text('fecha_de_nacimiento').notNull(),
     domicilio: text('domicilio').notNull().default(''),
     telefonoDeContacto: text('telefono_de_contacto').notNull().default(''),
+    responsable: text('responsable').notNull().default(''),
     ...marcas,
   },
   (tabla) => [unique().on(tabla.tipoDeDocumento, tabla.numeroDeDocumento)],

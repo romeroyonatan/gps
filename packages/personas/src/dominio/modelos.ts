@@ -23,12 +23,15 @@ export interface Persona extends Marcas {
   readonly fechaDeNacimiento: string
   readonly domicilio: string
   readonly telefonoDeContacto: string
+  readonly responsable: string
 }
 
 /** Lo que entra por el alta: la Persona sin lo que pone el servidor. Derivarlo
  *  de Persona en vez de escribirlo aparte es lo que hace que agregar un campo en
  *  la iteracion que viene no se olvide en la mitad de los lugares. */
-export type DatosDePersona = Omit<Persona, 'id' | keyof Marcas>
+export type DatosDePersona = Omit<Persona, 'id' | 'responsable' | keyof Marcas> & {
+  readonly responsable?: string | null
+}
 
 /** Como la pantalla arma el nombre para una lista. Toma lo minimo y no una
  *  Persona entera para que sirva sobre lo que devuelve una query de GraphQL, que

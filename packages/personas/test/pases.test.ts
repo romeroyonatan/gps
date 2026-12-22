@@ -155,6 +155,28 @@ describe('validarPase', () => {
     expect(validarPase(pase, pertenencia, fecha, abiertas, hoy)).toEqual([])
   })
 
+  test('un beneficiario puede pasar a otra tropa abierta de su rama, sin cambiar la ceremonia', () => {
+    const deLaTropa = { ...pertenencia, unidadId: tropa.id }
+    const dentroDeLaRama = {
+      ...pase,
+      unidadDeOrigenId: tropa.id,
+      unidadDestinoId: tropaFemenina.id,
+    }
+    const todas = [...abiertas, tropaFemenina]
+    expect(validarPase(dentroDeLaRama, deLaTropa, fecha, todas, hoy)).toEqual([])
+    expect(destinosDelPase(tropa, todas)).toEqual([])
+    expect(validarPase(dentroDeLaRama, deLaTropa, fecha, abiertas, hoy)).toHaveLength(1)
+    expect(
+      validarPase({ ...dentroDeLaRama, unidadDestinoId: manada.id }, deLaTropa, fecha, todas, hoy),
+    ).toHaveLength(1)
+    expect(
+      validarPase({ ...dentroDeLaRama, unidadDestinoId: tropa.id }, deLaTropa, fecha, todas, hoy),
+    ).toHaveLength(1)
+    expect(
+      validarPase(dentroDeLaRama, { ...deLaTropa, categoria: 'activo' }, fecha, todas, hoy),
+    ).toHaveLength(1)
+  })
+
   test('un dirigente no pasa por la ceremonia', () => {
     const problemas = validarPase(
       pase,

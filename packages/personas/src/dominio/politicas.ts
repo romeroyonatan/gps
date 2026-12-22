@@ -47,6 +47,17 @@ export function puedeAdministrarPlantelDeGrupo(actor: Actor, grupoId: string): b
   )
 }
 
+export function puedeBuscarPorDocumento(actor: Actor): boolean {
+  return (
+    actor.estaElevado ||
+    tieneRol(actor, ['administracionDiocesana'], 'diocesis', null) ||
+    actor.roles.some(
+      ({ rol, ambito }) =>
+        ambito.tipo === 'grupo' && (rol === 'jefeDeGrupo' || rol === 'secretariaDeGrupo'),
+    )
+  )
+}
+
 export function puedeAdministrarEquiposDiocesanos(actor: Actor): boolean {
   return (
     actor.estaElevado ||

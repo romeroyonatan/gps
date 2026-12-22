@@ -102,6 +102,13 @@ type CobranzaDelDistrito {
   zona: String!
 }
 
+type CoincidenciaDeDocumento {
+  apellidos: String!
+  grupo: GrupoDeCoincidencia
+  id: ID!
+  nombres: String!
+}
+
 type CuentaDeGrupo {
   cerrado: Boolean!
   grupoId: ID!
@@ -147,6 +154,7 @@ input DatosDePersona {
   fechaDeNacimiento: String!
   nombres: String!
   numeroDeDocumento: String!
+  responsable: String
   telefonoDeContacto: String!
   tipoDeDocumento: TipoDeDocumento!
 }
@@ -323,6 +331,11 @@ type Grupo {
   unidades: [Unidad!]!
 }
 
+type GrupoDeCoincidencia {
+  id: ID!
+  nombre: String!
+}
+
 """
 La pertenencia de una persona a un equipo, con su periodo.
 """
@@ -405,6 +418,16 @@ type Mutation {
   ): Cargo!
 
   """
+  Reemplaza desde hoy la categoría y unidad, y devuelve la pertenencia anterior con su fecha de fin.
+  """
+  cambiarDeCategoria(
+    categoria: Categoria!
+    grupoId: ID!
+    personaId: ID!
+    unidadId: ID
+  ): Pertenencia!
+
+  """
   Pasa a un dirigente a otra unidad de su grupo desde una fecha, conservando el historial.
   """
   cambiarDeUnidad(desde: String!, personaId: ID!, unidadId: ID!): Boolean!
@@ -457,6 +480,11 @@ type Mutation {
   Da de alta una persona y la inscribe en un grupo.
   """
   crearPersona(datos: DatosDePersona!, ingreso: DatosDeIngreso!): Persona!
+
+  """
+  Termina la pertenencia y los cargos y equipos de ese grupo desde hoy.
+  """
+  darDeBaja(grupoId: ID!, personaId: ID!): Pertenencia!
 
   """
   Declaración extraordinaria: fotografía al grupo con la fecha de hoy.
@@ -553,6 +581,11 @@ type Mutation {
   Registra la ceremonia de pases de un grupo: varios beneficiarios cambian de unidad el mismo día.
   """
   registrarPases(fecha: String!, grupoId: ID!, pases: [Pase!]!): Boolean!
+
+  """
+  Abre una pertenencia desde hoy reutilizando una ficha sin pertenencia vigente.
+  """
+  reincorporarPersona(categoria: Categoria!, grupoId: ID!, personaId: ID!, unidadId: ID): Boolean!
 
   """
   Cambia el nombre propio de una unidad sin alterar su rama, sexo ni gente.
@@ -693,6 +726,7 @@ type Persona {
   nombres: String!
   numeroDeDocumento: String!
   pertenencia: Pertenencia!
+  responsable: String!
   telefonoDeContacto: String!
   tipoDeDocumento: TipoDeDocumento!
 }
@@ -733,6 +767,8 @@ type Pertenencia {
   Fecha de calendario en formato aaaa-mm-dd, sin hora ni zona horaria.
   """
   desde: String!
+  grupoId: ID!
+  hasta: String
 
   """
   La unidad del grupo. Vacía si y sólo si la categoría es adherente. La rama sale de la unidad, que la pantalla ya tiene del grupo.
@@ -815,6 +851,14 @@ type Query {
   La persona de esta sesión, o null si el pedido es anónimo.
   """
   personaActual: PersonaAutenticada
+
+  """
+  Busca una persona por documento. Sólo devuelve su nombre y el grupo vigente.
+  """
+  personaPorDocumento(
+    numeroDeDocumento: String!
+    tipoDeDocumento: TipoDeDocumento!
+  ): CoincidenciaDeDocumento
 
   """
   Las personas de un grupo, ordenadas por apellido.

@@ -73,6 +73,20 @@ describe('migraciones de personas', () => {
     expect(columnas.find((columna) => columna.name === 'fecha_de_nacimiento')?.type).toBe('TEXT')
   })
 
+  test('una ficha anterior gana un responsable vacío sin perder los datos', () => {
+    const viejo: Bd = drizzle(new Database(':memory:'))
+    aplicarMigraciones(coreDePrueba(viejo), [
+      { ...moduloFalso, migraciones: migraciones.slice(0, -1) },
+    ])
+    viejo.run(sql`INSERT INTO personas
+      (id, tipo_de_documento, numero_de_documento, nombres, apellidos, fecha_de_nacimiento, creado_en, actualizado_en)
+      VALUES ('p1', 'dni', '30111222', 'Ana', 'Perez', '2010-05-01', 0, 0)`)
+    aplicarMigraciones(coreDePrueba(viejo), [moduloFalso])
+    expect(viejo.values<[string, string]>(sql`SELECT nombres, responsable FROM personas`)).toEqual([
+      ['Ana', ''],
+    ])
+  })
+
   test('dos personas no pueden compartir tipo y numero de documento', () => {
     insertar('p1', 'dni', '30111222')
     expect(() => insertar('p2', 'dni', '30111222')).toThrow()
@@ -291,6 +305,7 @@ describe('pertenencias y cargos', () => {
       '0006_equipos_y_revocacion',
       '0007_eventos_de_autoridad',
       '0008_datos-personales',
+      '0009_responsable',
     ])
   })
 })

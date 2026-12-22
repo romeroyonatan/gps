@@ -132,6 +132,7 @@ const PERSONAS: readonly {
   /** Solo cuando el grupo tiene dos unidades de esa rama. */
   unidad?: string
   desde: string
+  ciclo?: 'baja' | 'reincorporacion'
   cargos?: readonly { cargo: TipoDeCargo; hasta: string | null }[]
   /** Cargos fuera del grupo. Van aparte de `cargos` porque no se asignan en el
    *  alta: esos son del grupo al que la persona ingresa, y estos apuntan al
@@ -147,6 +148,7 @@ const PERSONAS: readonly {
       nombres: 'Ámbar',
       apellidos: 'Ávila',
       fechaDeNacimiento: '2020-03-14',
+      responsable: 'Elena Ávila',
     },
     numeroDeGrupo: 42,
     categoria: 'beneficiario',
@@ -418,6 +420,36 @@ const PERSONAS: readonly {
     desde: '2009-03-07',
     cargos: [{ cargo: 'jefeDeGrupo', hasta: null }],
   },
+  {
+    datos: {
+      tipoDeDocumento: 'dni',
+      numeroDeDocumento: '55.004.701',
+      nombres: 'Sofía',
+      apellidos: 'Villalba',
+      fechaDeNacimiento: '2014-05-10',
+      responsable: 'Marina Villalba',
+    },
+    numeroDeGrupo: 7,
+    categoria: 'beneficiario',
+    rama: 'scouts',
+    desde: '2025-03-01',
+    ciclo: 'baja',
+  },
+  {
+    datos: {
+      tipoDeDocumento: 'dni',
+      numeroDeDocumento: '54.022.174',
+      nombres: 'Mateo',
+      apellidos: 'Zúñiga',
+      fechaDeNacimiento: '2013-02-18',
+      responsable: 'Julián Zúñiga',
+    },
+    numeroDeGrupo: 7,
+    categoria: 'beneficiario',
+    rama: 'scouts',
+    desde: '2025-03-01',
+    ciclo: 'reincorporacion',
+  },
 ]
 
 // El escenario precede a sus afiliaciones; la siembra no debe hacer que los grupos nazcan hoy.
@@ -527,6 +559,20 @@ export async function sembrarEscenario(ctx: Context, ahora: Date): Promise<void>
         cargos: persona.cargos ?? [],
       },
     )
+
+    if (persona.ciclo) {
+      const alcance = alcanceSinLimites()
+      await ctx.personas.darDeBaja(alcance, grupo.id, creada.id)
+      if (persona.ciclo === 'reincorporacion') {
+        await ctx.personas.reincorporarPersona(
+          alcance,
+          grupo.id,
+          creada.id,
+          persona.categoria,
+          suya?.id ?? null,
+        )
+      }
+    }
 
     // Aparte del alta: el ambito de estos no es el grupo al que ingresa. El
     // catalogo dice cual es, y de ahi sale a que entidad apuntan.

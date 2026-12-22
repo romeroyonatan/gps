@@ -1,0 +1,1 @@
+ALTER TABLE `personas` ADD `responsable` text DEFAULT '' NOT NULL;

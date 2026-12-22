@@ -65,8 +65,10 @@ vaciar una unidad.
 **La búsqueda por documento vive en `personas`, con el límite en memoria.** Una query que
 devuelve el id, el nombre, el apellido y el nombre del grupo vigente. El límite es una ventana
 de un minuto por persona autenticada, en un `Map` del servicio, con la hora de `core.reloj`.
-No va a `Core` ni a un plugin de envelop: hoy tiene un solo consumidor, y los pases entre
-grupos van a estar en el mismo módulo. Se reinicia con el proceso, como se aceptó.
+No va a `Core` ni a un plugin de envelop: los consumidores están en el mismo módulo. La
+consulta y la respuesta al alta duplicada comparten el límite; un alta exitosa no lo consume.
+El registro de lecturas audita ambos caminos antes de responder, con la cantidad de resultados
+pero sin el documento. El límite se reinicia con el proceso, como se aceptó.
 
 **El alta busca antes de crear.** La pantalla consulta el documento cuando se completa y, si
 existe, cambia el formulario: reincorporar con categoría y unidad, o el aviso de pase. El
@@ -81,8 +83,8 @@ criterio que el teléfono: `NOT NULL DEFAULT ''` evita reconstruir la tabla. Ent
 
 ## Risks / Trade-offs
 
-- [La búsqueda deja saber si un documento está cargado] → sólo para jefatura y Secretaría,
-  diez por minuto, y sin datos de contacto. El alta ya lo revelaba con el error de duplicado.
+- [La búsqueda deja saber si un documento está cargado] → sólo para las funciones habilitadas,
+  diez consultas por minuto en total con las respuestas de duplicado del alta, y sin datos de contacto.
 - [Una baja por error corta el acceso de un dirigente en el acto] → es lo que se pide de una
   baja; se corrige reincorporando y volviendo a asignar sus cargos.
 - [El límite en memoria se pierde al reiniciar] → aceptado; con varios procesos habrá que

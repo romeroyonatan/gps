@@ -297,8 +297,8 @@ son roles que alguien asigne a mano en auth.
 
 ## Qué NO existe todavía
 
-Rate limiting, corte de sesión por inactividad, firma con certificado, `packages/local`,
-base en el dispositivo. Cada uno tiene su diseño en la spec y llega con su primer
+Límite general de solicitudes, corte de sesión por inactividad, firma con certificado,
+`packages/local`, base en el dispositivo. Cada uno tiene su diseño en la spec y llega con su primer
 consumidor real. No agregarlos por adelantado.
 
 El bus de eventos ya existe en `Core`: es en proceso, sincrónico y tipado. Afiliación
@@ -307,17 +307,22 @@ cargo sin bloquear la declaración; si falla o falta la cuota, la reconciliació
 recupera la deuda pendiente.
 
 Los datos personales **sí** se corrigen, desde la pantalla de detalle de una persona
-(`/grupos/:id/personas/:personaId`): el documento incluido, y un documento que ya tiene
-otra persona se rechaza. Un dirigente también se pasa de unidad desde ahí, y el pase
-cierra la pertenencia vigente la víspera y abre otra, así que una consulta a una fecha
-pasada ve la unidad de ese día. El de un beneficiario no se hace de a uno: es una
-ceremonia, y va por `/grupos/:id/pases`, que elige unidades, propone por edad con
-`candidatosAlPase` —los que cumplen el `hasta` de su rama tildados, los que lo cumplen
-dentro del año ofrecidos— y registra todo el lote en una transacción. Del Clan se pasa a
-Adultos o a dirigente en cualquier unidad, que es lo único que cambia la categoría.
-Lo que sigue sin haber es baja de personas, cambio de categoría fuera de ese pase, cambio
-de grupo, edición de un cargo ya cargado, y forma de buscar a alguien sin saber su grupo
-(la única consulta es `personas(grupoId: ID!)`). Los cargos **sí**
+(`/grupos/:id/personas/:personaId`): el documento —único— y el responsable opcional
+incluidos. Jefatura, Secretaría y el administrador elevado pueden dar de baja o cambiar la
+categoría desde hoy. La pertenencia anterior termina la víspera; si empezó hoy queda
+anulada. El cambio de categoría conserva los cargos y equipos; la baja termina los de su
+grupo y puede revocar invitaciones pendientes. Un dirigente también se pasa de unidad
+desde la ficha. El pase de rama de beneficiarios se registra en lote desde
+`/grupos/:id/pases`, que propone por edad con `candidatosAlPase`. Para vaciar una unidad,
+`/grupos/:id/unidades` ofrece pasar beneficiarios a otra unidad abierta de la misma rama.
+
+El alta busca por documento antes de crear: si no hay pertenencia vigente permite
+reincorporar sin duplicar la ficha; si está en otro grupo indica que corresponde un pase.
+`personaPorDocumento` sólo muestra nombre, apellido y grupo vigente a jefatura, Secretaría,
+Administración diocesana o el administrador elevado. La consulta y las respuestas del alta
+que revelan duplicados comparten un límite en memoria de diez por minuto por persona, y se
+auditan sin guardar el documento. Lo que sigue sin haber es el pase directo entre grupos
+y la edición de un cargo ya cargado. Los cargos **sí**
 tienen ámbito: `grupo`, `distrito` y `diocesis`, con comisionado de distrito y jefe
 scout diocesano. Un cargo distrital no aparece en ninguna pantalla todavía:
 `listarPersonas` filtra los cargos por el grupo, así que el comisionado sólo se ve como

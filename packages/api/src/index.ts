@@ -50,9 +50,12 @@ export type {
 } from './generated/graphql'
 export {
   useAsignarCargo,
+  useBuscarPorDocumento,
+  useCambiarDeCategoria,
   useCambiarDeUnidad,
   useCerrarUnidad,
   useCrearPersona,
+  useDarDeBaja,
   useEditarPersona,
   useIntegrarEquipo,
   useJefesDeGrupos,
@@ -60,6 +63,7 @@ export {
   usePersonasDelGrupo,
   usePonerEnMarcha,
   useRegistrarPases,
+  useReincorporarPersona,
   useRevocarCargo,
   useRevocarIntegranteDeEquipo,
 } from './personas'

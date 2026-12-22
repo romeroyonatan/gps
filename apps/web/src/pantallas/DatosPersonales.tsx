@@ -4,10 +4,9 @@ import {
   type DatosDePersona,
   type Problema,
   TIPOS_DE_DOCUMENTO,
-  type TipoDeDocumento,
 } from '@gps/personas/dominio'
 import { type ReactNode, useState } from 'react'
-import { CAMPO, Campo } from '../ui'
+import { CAMPO, Campo, Filtros } from '../ui'
 
 /** Los meses con nombre, no con número: evita el error de 03/04 contra 04/03.
  *  Del `Intl` del navegador y no de una lista escrita a mano —es exactamente
@@ -89,6 +88,35 @@ function FechaDeNacimiento(props: { valor: Partes; onCambiar: (valor: Partes) =>
   )
 }
 
+export function Documento(props: {
+  datos: DatosDePersona
+  onCambiar: (datos: DatosDePersona) => void
+  problema?: string
+  onBlur?: () => void
+  disabled?: boolean
+}) {
+  const { datos, onCambiar } = props
+  return (
+    <fieldset disabled={props.disabled} className="space-y-2">
+      <legend className="mb-1.5 text-sm font-semibold">Tipo de documento</legend>
+      <Filtros
+        opciones={TIPOS_DE_DOCUMENTO.map(({ id, nombre }) => ({ id, etiqueta: nombre }))}
+        valor={datos.tipoDeDocumento}
+        onElegir={(tipo) => onCambiar({ ...datos, tipoDeDocumento: tipo })}
+      />
+      <Campo etiqueta="Número de documento" problema={props.problema}>
+        <input
+          className={`${CAMPO} h-12 tabular-nums`}
+          value={datos.numeroDeDocumento}
+          onChange={(evento) => onCambiar({ ...datos, numeroDeDocumento: evento.target.value })}
+          onBlur={props.onBlur}
+          inputMode={datos.tipoDeDocumento === 'dni' ? 'numeric' : 'text'}
+        />
+      </Campo>
+    </fieldset>
+  )
+}
+
 /** Los datos personales de alguien, en el mismo orden y con los mismos
  *  controles en el alta y en la corrección. Es una sola forma escrita una sola
  *  vez: si mañana se agrega un campo, entra en los dos lugares.
@@ -104,6 +132,7 @@ export function DatosPersonales(props: {
   /** Que la fecha de nacimiento cambió: el alta lo usa para volver a sugerir
    *  la unidad por edad. */
   alCambiarLaFecha?: () => void
+  sinDocumento?: boolean
   children?: ReactNode
 }) {
   const { datos, onCambiar, problemaDe } = props
@@ -159,36 +188,9 @@ export function DatosPersonales(props: {
 
       {props.children}
 
-      <div>
-        <span className="text-sm font-semibold">Documento</span>
-        <div className="mt-2 grid grid-cols-[110px_minmax(0,1fr)] gap-2">
-          <select
-            aria-label="Tipo de documento"
-            className={`${CAMPO} h-13`}
-            value={datos.tipoDeDocumento}
-            onChange={(evento) =>
-              onCambiar({ ...datos, tipoDeDocumento: evento.target.value as TipoDeDocumento })
-            }
-          >
-            {TIPOS_DE_DOCUMENTO.map((tipo) => (
-              <option key={tipo.id} value={tipo.id}>
-                {tipo.nombre}
-              </option>
-            ))}
-          </select>
-          <input
-            aria-label="Número de documento"
-            className={`${CAMPO} h-13 tabular-nums`}
-            value={datos.numeroDeDocumento}
-            onChange={(evento) => onCambiar({ ...datos, numeroDeDocumento: evento.target.value })}
-            inputMode="numeric"
-            placeholder="44.512.663"
-          />
-        </div>
-        {problemaDe('numeroDeDocumento') && (
-          <p className="mt-1.5 text-sm text-danger">{problemaDe('numeroDeDocumento')}</p>
-        )}
-      </div>
+      {!props.sinDocumento && (
+        <Documento datos={datos} onCambiar={onCambiar} problema={problemaDe('numeroDeDocumento')} />
+      )}
 
       <Campo etiqueta="Domicilio" problema={problemaDe('domicilio')}>
         <input
@@ -209,6 +211,13 @@ export function DatosPersonales(props: {
           value={datos.telefonoDeContacto}
           onChange={(evento) => onCambiar({ ...datos, telefonoDeContacto: evento.target.value })}
           autoComplete="tel"
+        />
+      </Campo>
+      <Campo etiqueta="Responsable (opcional)">
+        <input
+          className={`${CAMPO} h-13`}
+          value={datos.responsable ?? ''}
+          onChange={(evento) => onCambiar({ ...datos, responsable: evento.target.value })}
         />
       </Campo>
     </>

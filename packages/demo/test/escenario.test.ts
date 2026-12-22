@@ -411,6 +411,28 @@ describe('sembrarEscenario: personas', () => {
     ).toHaveLength(14)
   })
 
+  test('deja un documento para reincorporar y una ficha reincorporada con responsable', async () => {
+    const ctx = montarContexto()
+    await sembrarEscenario(ctx, HORA)
+    const alcance = alcanceSinLimites()
+    const grupos = (await ctx.estructura.listarDistritos(alcance)).flatMap((d) => d.grupos)
+    const grupo = grupos.find(({ numero }) => numero === 7)
+    if (!grupo) throw new Error('Falta el grupo San Jorge.')
+    const baja = await ctx.personas.personaPorDocumento(alcance, 'dni', '55.004.701')
+    const vuelta = await ctx.personas.personaPorDocumento(alcance, 'dni', '54.022.174')
+    if (!baja || !vuelta) throw new Error('Faltan las fichas del ciclo de pertenencia.')
+    expect(baja).toMatchObject({ nombres: 'Sofía', grupo: null })
+    expect(vuelta).toMatchObject({ nombres: 'Mateo', grupo: { id: grupo.id } })
+    const historicos = await ctx.personas.miembrosDelGrupo(grupo.id, '2026-04-01')
+    expect(historicos.map(({ persona }) => persona.id)).toContain(vuelta.id)
+    const hoy = await ctx.personas.listarPersonas(alcance, grupo.id)
+    expect(hoy.map(({ id }) => id)).not.toContain(baja.id)
+    expect(hoy.find(({ id }) => id === vuelta.id)).toMatchObject({
+      responsable: 'Julián Zúñiga',
+      pertenencia: { desde: aFechaDeCalendario(HORA) },
+    })
+  })
+
   test('las edades cubren el rango entero, de castores a adulto mayor', async () => {
     // Un demo donde todas las personas tienen la misma edad no muestra si la
     // pantalla aguanta el numero de un digito ni el de dos.

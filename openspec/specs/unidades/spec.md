@@ -136,7 +136,8 @@ pertenencia vigente el día anterior a esa fecha y abrir una nueva en la unidad 
 desde esa fecha, en una sola operación, para que quede el historial y cualquier consulta a
 una fecha pasada vea la unidad de ese día. La fecha MUST NOT ser futura y MUST ser
 posterior al comienzo de la pertenencia vigente. Las personas de otra categoría MUST NOT
-cambiar de unidad por esta vía: el pase de los beneficiarios es una ceremonia.
+cambiar de unidad por esta vía: los beneficiarios usan la ceremonia o el pase dentro de
+la misma rama.
 
 #### Scenario: Pase de la Manada a la Tropa
 - **WHEN** la jefa del grupo pasa a un dirigente de la Manada a la Tropa scout desde hoy
@@ -172,7 +173,7 @@ cambiar de unidad por esta vía: el pase de los beneficiarios es una ceremonia.
 
 ### Requirement: Pase de unidad
 El sistema SHALL permitir registrar, en una misma operación, el pase de varios beneficiarios
-de un grupo a otra unidad en una fecha. Cada pase SHALL cerrar la pertenencia vigente de la
+de un grupo a otra unidad en una fecha, como parte de la ceremonia. Cada pase SHALL cerrar la pertenencia vigente de la
 persona el día anterior a la fecha del pase y abrir una nueva en el mismo grupo, en la unidad
 destino, desde la fecha del pase. La operación MUST aplicar todos los pases o ninguno.
 
@@ -214,8 +215,31 @@ jefatura del grupo o su Secretaría.
 - **WHEN** alguien que no es de la jefatura ni de la Secretaría del grupo registra un pase
 - **THEN** el sistema rechaza la operación
 
+### Requirement: Pase dentro de la misma rama
+La jefatura y la Secretaría del grupo SHALL poder pasar, en una misma operación, a uno o
+varios beneficiarios a otra unidad abierta de su misma rama en el grupo. Cada pase cierra la
+pertenencia vigente la víspera de la fecha y abre otra en la unidad destino, con la misma
+categoría. La operación MUST aplicar todos los pases o ninguno, y la fecha sigue las mismas
+reglas que el pase de unidad.
+
+#### Scenario: Vaciar una tropa
+- **WHEN** se pasa a los doce scouts de la Tropa scout "San Jorge" a la Tropa scout "Santa Juana"
+- **THEN** quedan todos en "Santa Juana" como beneficiarios y "San Jorge" queda vacía
+
+#### Scenario: Otra rama
+- **WHEN** se pide el pase de un scout a la Manada por esta vía
+- **THEN** el sistema rechaza la operación: el cambio de rama es la ceremonia de pases
+
+#### Scenario: Uno falla, no pasa ninguno
+- **WHEN** en un lote de tres uno ya no está en la unidad de origen
+- **THEN** el sistema rechaza la operación y ninguno cambia de unidad
+
+#### Scenario: Dirigente
+- **WHEN** se incluye a un dirigente en el lote
+- **THEN** el sistema rechaza la operación: los dirigentes cambian de unidad desde su ficha
+
 ### Requirement: Destinos del pase
-Los destinos del pase de una unidad SHALL ser las unidades abiertas del grupo de la rama
+En la ceremonia, los destinos del pase de una unidad SHALL ser las unidades abiertas del grupo de la rama
 siguiente a la suya según el catálogo de ramas, y la persona SHALL seguir siendo
 beneficiario. Desde una unidad de la rama Rovers los destinos SHALL ser, además de las
 unidades de la rama Adultos como beneficiario, cualquier unidad abierta del grupo como

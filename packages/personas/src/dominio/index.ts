@@ -20,7 +20,14 @@ export type {
   Pase,
   UnidadDelPase,
 } from './pases'
-export { candidatosAlPase, destinoPropuesto, destinosDelPase, validarPase } from './pases'
+export {
+  candidatosAlPase,
+  destinoPropuesto,
+  destinosDelPase,
+  unidadesDeLaMismaRama,
+  validarPase,
+} from './pases'
+export { estaAnulada, validarBaja, validarCambioDeCategoria } from './pertenencia'
 export {
   accesoAlModulo,
   puedeAdministrarEquiposDiocesanos,
@@ -30,7 +37,7 @@ export {
 export type { MiembroActivo, MiembroDelGrupo, Personas } from './publico'
 export { claveDelRol, nombreDelRol, rolesParaElegir } from './roles'
 export type { Problema } from './validaciones'
-export { validarIngreso, validarPersona } from './validaciones'
+export { validarDocumento, validarIngreso, validarPersona } from './validaciones'
 export type {
   Cargo,
   DatosDeCargo,

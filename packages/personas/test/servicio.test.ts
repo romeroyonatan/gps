@@ -482,19 +482,22 @@ describe('crearPersona', () => {
     expect(await servicio.listarPersonas(alcanceSinLimites(), 'grupo_1')).toHaveLength(1)
   })
 
-  test('el mismo documento dos veces falla con un mensaje que se puede mostrar', async () => {
-    // Lo que garantiza la unicidad es el UNIQUE de la tabla; este error existe
-    // para que el formulario tenga algo legible que mostrar en vez del texto
-    // crudo de SQLite.
-    const servicio = montar()
-    await servicio.crearPersona(alcanceSinLimites(), valida, ingreso)
-    try {
-      await servicio.crearPersona(alcanceSinLimites(), { ...valida, nombres: 'Otra' }, ingreso)
-      throw new Error('tendria que haber fallado')
-    } catch (error) {
-      expect(error).toBeInstanceOf(DocumentoDuplicado)
-      expect((error as Error).message).toBe('Ya hay una persona cargada con DNI 30111222.')
-    }
+  test('el duplicado distingue pertenencia al mismo grupo, a otro o a ninguno', async () => {
+    const servicio = montar(undefined, estructuraFalsa([GRUPO, { ...GRUPO, id: 'otro' }]))
+    const alcance = alcanceSinLimites()
+    const persona = await servicio.crearPersona(alcance, valida, ingreso)
+    await expect(servicio.crearPersona(alcance, valida, ingreso)).rejects.toMatchObject({
+      extensions: { code: 'DOCUMENTO_EN_ESTE_GRUPO' },
+    })
+    await expect(
+      servicio.crearPersona(alcance, valida, { ...ingreso, grupoId: 'otro' }),
+    ).rejects.toMatchObject({
+      extensions: { code: 'DOCUMENTO_EN_OTRO_GRUPO' },
+    })
+    await servicio.darDeBaja(alcance, GRUPO.id, persona.id)
+    await expect(servicio.crearPersona(alcance, valida, ingreso)).rejects.toMatchObject({
+      extensions: { code: 'DOCUMENTO_SIN_GRUPO' },
+    })
   })
 
   test('el duplicado se detecta aunque el numero venga escrito distinto', async () => {
@@ -506,7 +509,7 @@ describe('crearPersona', () => {
         { ...valida, numeroDeDocumento: '30.111.222' },
         ingreso,
       ),
-    ).rejects.toBeInstanceOf(DocumentoDuplicado)
+    ).rejects.toMatchObject({ extensions: { code: 'DOCUMENTO_EN_ESTE_GRUPO' } })
   })
 
   test('un pasaporte con el mismo numero que un DNI si se puede cargar', async () => {
@@ -731,6 +734,31 @@ describe('funcionesVigentes', () => {
       entidadId: 'grupo_1',
       resumen: { pertenencias: 1, cargos: 1, secretarias: 1 },
     })
+  })
+
+  test('el cierre revoca el cargo de ese día y la Secretaría que aún no empezó', async () => {
+    const { servicio, bd, bus } = montarConBd()
+    const fecha = aFechaDeCalendario(HORA)
+    const persona = await servicio.crearPersona(alcanceSinLimites(), valida, {
+      ...ingreso,
+      desde: fecha,
+      cargos: [{ cargo: 'jefeDeGrupo', hasta: null }],
+    })
+    await servicio.integrarEquipo(actor('jefeDeGrupo'), {
+      personaId: persona.id,
+      tipo: 'secretaria',
+      ambitoTipo: 'grupo',
+      ambitoId: GRUPO.id,
+      desde: '1970-02-01',
+    })
+
+    await bus.publicar('GrupoCerrado', { grupoId: GRUPO.id, fecha })
+
+    expect(bd.values(sql`SELECT desde, hasta, revocado_en FROM cargos`)).toEqual([[fecha, null, 0]])
+    expect(bd.values(sql`SELECT desde, hasta, revocado_en FROM integrantes_de_equipo`)).toEqual([
+      ['1970-02-01', null, 0],
+    ])
+    expect(await servicio.funcionesVigentes(persona.id, '1970-02-01')).toEqual([])
   })
 
   test('deriva pertenencia, cargo y equipo sin confiar en roles almacenados', async () => {
@@ -1299,6 +1327,27 @@ describe('editarPersona', () => {
     ).rejects.toBeInstanceOf(CambioDeAutoridadDenegado)
   })
 
+  test('guarda el responsable, lo conserva si no se envía y audita cuando se borra', async () => {
+    const { servicio, eventos } = montarConBd()
+    const persona = await servicio.crearPersona(
+      alcanceSinLimites(),
+      { ...valida, responsable: ' Ana Pérez ' },
+      ingreso,
+    )
+    const secretaria = alcance(actor('secretariaDeGrupo'))
+    expect(persona.responsable).toBe('Ana Pérez')
+    expect((await servicio.editarPersona(secretaria, persona.id, valida)).responsable).toBe(
+      'Ana Pérez',
+    )
+    expect(
+      (await servicio.editarPersona(secretaria, persona.id, { ...valida, responsable: '' }))
+        .responsable,
+    ).toBe('')
+    expect(eventos.filter((evento) => evento.accion === 'editarPersona').at(-1)?.cambios).toEqual([
+      { campo: 'responsable', anterior: 'Ana Pérez', nuevo: '' },
+    ])
+  })
+
   test('la corrección queda auditada con sólo los campos que cambiaron', async () => {
     const { servicio, eventos } = montarConBd()
     const persona = await servicio.crearPersona(alcanceSinLimites(), valida, ingreso)
@@ -1370,6 +1419,278 @@ describe('cerrarUnidad', () => {
       servicio.cerrarUnidad(alcanceDe(actor('jefeDeGrupo'), ['grupo_1']), 'grupo_1', 'unidad_lob'),
     ).rejects.toThrow(UnidadConPersonas)
     expect(cierres).toEqual([])
+  })
+})
+
+describe('personaPorDocumento', () => {
+  const suGrupo = alcanceDe(actor('jefeDeGrupo'), [GRUPO.id])
+  const otroGrupo = alcanceDe(actor('secretariaDeGrupo', 'otro'), ['otro'])
+
+  test('jefatura, Secretaría y Administración ven sólo nombre y grupo, también fuera del propio', async () => {
+    const servicio = montar()
+    const persona = await servicio.crearPersona(suGrupo, valida, ingreso)
+    const conAdministracion = alcanceDe(
+      {
+        ...suGrupo.actor,
+        roles: [{ rol: 'administracionDiocesana', ambito: { tipo: 'diocesis', id: null } }],
+      },
+      [],
+    )
+    const sinPermiso = alcanceDe({ ...suGrupo.actor, roles: [] }, [GRUPO.id])
+    const reducida = { id: persona.id, nombres: persona.nombres, apellidos: persona.apellidos }
+    for (const quien of [suGrupo, otroGrupo, conAdministracion]) {
+      expect(await servicio.personaPorDocumento(quien, 'dni', '30.111.222')).toEqual({
+        ...reducida,
+        grupo: { id: GRUPO.id, nombre: GRUPO.nombre },
+      })
+    }
+    await expect(
+      servicio.personaPorDocumento(sinPermiso, 'dni', valida.numeroDeDocumento),
+    ).rejects.toThrow(CambioDeAutoridadDenegado)
+    await servicio.darDeBaja(suGrupo, GRUPO.id, persona.id)
+    expect(await servicio.personaPorDocumento(otroGrupo, 'dni', valida.numeroDeDocumento)).toEqual({
+      ...reducida,
+      grupo: null,
+    })
+  })
+
+  test('audita las lecturas sin el documento ni datos de la persona', async () => {
+    const { servicio, eventos } = montarConBd()
+    await servicio.crearPersona(suGrupo, valida, ingreso)
+    await servicio.personaPorDocumento(suGrupo, 'dni', valida.numeroDeDocumento)
+    await servicio.personaPorDocumento(alcanceSinLimites(), 'dni', '9999999')
+    await expect(servicio.crearPersona(suGrupo, valida, ingreso)).rejects.toMatchObject({
+      extensions: { code: 'DOCUMENTO_EN_ESTE_GRUPO' },
+    })
+    const lecturas = eventos.filter(({ accion }) => accion.startsWith('persona.buscar'))
+    expect(lecturas.map(({ accion, resumen }) => [accion, resumen])).toEqual([
+      ['persona.buscarPorDocumento', { cantidad: 1 }],
+      ['persona.buscarPorDocumento', { cantidad: 0 }],
+      ['persona.buscarDocumentoEnAlta', { cantidad: 1 }],
+    ])
+    const registro = JSON.stringify(lecturas)
+    expect(registro).not.toContain(valida.numeroDeDocumento)
+    expect(registro).not.toContain(valida.nombres)
+  })
+
+  test('si falla la auditoría no devuelve resultado ni el estado del duplicado', async () => {
+    const { servicio } = montarConBd(undefined, undefined, ({ accion }) => {
+      if (accion.startsWith('persona.buscar')) throw new Error('No se pudo registrar la búsqueda')
+    })
+    await servicio.crearPersona(suGrupo, valida, ingreso)
+    await expect(
+      servicio.personaPorDocumento(suGrupo, 'dni', valida.numeroDeDocumento),
+    ).rejects.toThrow('No se pudo registrar la búsqueda')
+    await expect(servicio.crearPersona(suGrupo, valida, ingreso)).rejects.toThrow(
+      'No se pudo registrar la búsqueda',
+    )
+  })
+
+  test('comparte diez intentos con el alta duplicada y libera la ventana según Core', async () => {
+    let ahora = HORA
+    const servicio = montar({ ahora: () => ahora })
+    await servicio.crearPersona(suGrupo, valida, ingreso)
+    for (let i = 0; i < 9; i++) {
+      expect(await servicio.personaPorDocumento(suGrupo, 'dni', '9999999')).toBeNull()
+    }
+    await expect(servicio.crearPersona(suGrupo, valida, ingreso)).rejects.toMatchObject({
+      extensions: { code: 'DOCUMENTO_EN_ESTE_GRUPO' },
+    })
+    const limite = { extensions: { code: 'LIMITE_DE_BUSQUEDAS', segundos: 60 } }
+    await expect(servicio.personaPorDocumento(suGrupo, 'dni', '9999999')).rejects.toMatchObject(
+      limite,
+    )
+    await expect(servicio.crearPersona(suGrupo, valida, ingreso)).rejects.toMatchObject(limite)
+    await servicio.crearPersona(suGrupo, { ...valida, numeroDeDocumento: '9999999' }, ingreso)
+    expect(await servicio.personaPorDocumento(alcanceSinLimites(), 'dni', '9999999')).not.toBeNull()
+    ahora = new Date(HORA.getTime() + 60_000)
+    expect(await servicio.personaPorDocumento(suGrupo, 'dni', '9999999')).not.toBeNull()
+  })
+})
+
+describe('reincorporarPersona', () => {
+  const secretaria = alcanceDe(actor('secretariaDeGrupo'), [GRUPO.id])
+
+  test('abre una pertenencia nueva desde hoy sin duplicar la ficha ni cambiar su historia', async () => {
+    let ahora = HORA
+    const { servicio, bd, eventos } = montarConBd({ ahora: () => ahora })
+    const persona = await servicio.crearPersona(
+      secretaria,
+      { ...valida, responsable: 'Ana' },
+      ingreso,
+    )
+    await servicio.darDeBaja(secretaria, GRUPO.id, persona.id)
+    ahora = new Date('1970-06-01T12:00:00')
+    const nueva = await servicio.reincorporarPersona(
+      secretaria,
+      GRUPO.id,
+      persona.id,
+      'activo',
+      'unidad_sco',
+    )
+    expect(nueva).toMatchObject({
+      personaId: persona.id,
+      categoria: 'activo',
+      unidadId: 'unidad_sco',
+      desde: '1970-06-01',
+      hasta: null,
+    })
+    expect(
+      bd.values(
+        sql`SELECT id, responsable FROM personas WHERE numero_de_documento = ${valida.numeroDeDocumento}`,
+      ),
+    ).toEqual([[persona.id, 'Ana']])
+    expect(await servicio.miembrosDelGrupo(GRUPO.id, '1969-12-30')).toMatchObject([
+      { unidadId: ingreso.unidadId },
+    ])
+    expect(await servicio.miembrosDelGrupo(GRUPO.id, '1970-03-01')).toEqual([])
+    expect(eventos.find(({ accion }) => accion === 'reincorporarPersona')).toMatchObject({
+      grupoId: GRUPO.id,
+      entidadId: nueva.id,
+      objetivoPersonaId: persona.id,
+      resumen: { desde: nueva.desde, categoria: nueva.categoria, unidadId: nueva.unidadId },
+    })
+  })
+
+  test('rechaza una persona todavía vigente y exige permiso sobre el grupo de destino', async () => {
+    const servicio = montar()
+    const persona = await servicio.crearPersona(secretaria, valida, ingreso)
+    await expect(
+      servicio.reincorporarPersona(secretaria, GRUPO.id, persona.id, 'adherente', null),
+    ).rejects.toMatchObject({
+      extensions: { code: 'REINCORPORACION_NO_DISPONIBLE' },
+    })
+    await servicio.darDeBaja(secretaria, GRUPO.id, persona.id)
+    await expect(
+      servicio.reincorporarPersona(secretaria, 'otro', persona.id, 'adherente', null),
+    ).rejects.toThrow(CambioDeAutoridadDenegado)
+    await expect(
+      servicio.reincorporarPersona(secretaria, GRUPO.id, persona.id, 'activo', null),
+    ).rejects.toThrow(DatosInvalidos)
+  })
+})
+
+describe('darDeBaja', () => {
+  const secretaria = alcanceDe(actor('secretariaDeGrupo'), [GRUPO.id])
+  const fecha = aFechaDeCalendario(HORA)
+
+  test('termina la pertenencia, el cargo y Secretaría, conserva la historia y publica después del commit', async () => {
+    const { servicio, bus, eventos } = montarConBd()
+    const persona = await servicio.crearPersona(secretaria, valida, {
+      ...ingreso,
+      categoria: 'activo',
+      cargos: [{ cargo: 'jefeDeGrupo', hasta: null }],
+    })
+    await servicio.integrarEquipo(secretaria.actor, {
+      personaId: persona.id,
+      tipo: 'secretaria',
+      ambitoTipo: 'grupo',
+      ambitoId: GRUPO.id,
+      desde: ingreso.desde,
+    })
+    let publicado = false
+    bus.suscribir('PertenenciasTerminadas', async (evento) => {
+      expect(evento).toEqual({ personaIds: [persona.id], fecha })
+      expect(await servicio.listarPersonas(secretaria, GRUPO.id)).toEqual([])
+      publicado = true
+    })
+    await expect(servicio.darDeBaja(secretaria, 'otro', persona.id)).rejects.toThrow(
+      CambioDeAutoridadDenegado,
+    )
+    await servicio.darDeBaja(secretaria, GRUPO.id, persona.id)
+    expect(publicado).toBe(true)
+    expect(await servicio.miembrosDelGrupo(GRUPO.id, '1969-12-30')).toHaveLength(1)
+    expect(await servicio.funcionesVigentes(persona.id, '1969-12-30')).toHaveLength(3)
+    expect(await servicio.funcionesVigentes(persona.id, fecha)).toEqual([])
+    expect(eventos.find((evento) => evento.accion === 'darDeBaja')).toMatchObject({
+      actorPersonaId: secretaria.actor.personaId,
+      grupoId: GRUPO.id,
+      entidadId: persona.pertenencia.id,
+      resumen: { fecha, anulada: false, cargos: 1, secretarias: 1 },
+    })
+  })
+
+  test('anula el alta del mismo día sin que entre en ninguna nómina', async () => {
+    const { servicio, bd, eventos } = montarConBd()
+    const persona = await servicio.crearPersona(secretaria, valida, {
+      ...ingreso,
+      desde: fecha,
+      cargos: [{ cargo: 'jefeDeGrupo', hasta: null }],
+    })
+    await servicio.darDeBaja(secretaria, GRUPO.id, persona.id)
+    expect(await servicio.miembrosDelGrupo(GRUPO.id, fecha)).toEqual([])
+    expect(await servicio.miembrosActivos(fecha)).toEqual([])
+    expect(bd.values(sql`SELECT hasta < desde FROM pertenencias`)).toEqual([[1]])
+    expect(bd.values(sql`SELECT revocado_en FROM cargos`)).toEqual([[0]])
+    expect(eventos.find((evento) => evento.accion === 'darDeBaja')?.resumen?.anulada).toBe(true)
+  })
+})
+
+describe('cambiarDeCategoria', () => {
+  const secretaria = alcanceDe(actor('secretariaDeGrupo'), [GRUPO.id])
+  const fecha = aFechaDeCalendario(HORA)
+
+  test('al pasar a adherente pierde el rol de dirigente, no el cargo ni Secretaría', async () => {
+    const { servicio, eventos } = montarConBd()
+    const persona = await servicio.crearPersona(secretaria, valida, {
+      ...ingreso,
+      categoria: 'activo',
+      cargos: [{ cargo: 'director', hasta: null }],
+    })
+    await servicio.integrarEquipo(secretaria.actor, {
+      personaId: persona.id,
+      tipo: 'secretaria',
+      ambitoTipo: 'grupo',
+      ambitoId: GRUPO.id,
+      desde: ingreso.desde,
+    })
+    await expect(
+      servicio.cambiarDeCategoria(secretaria, GRUPO.id, persona.id, 'activo', 'unidad_sco'),
+    ).rejects.toThrow(DatosInvalidos)
+    const { nueva } = await servicio.cambiarDeCategoria(
+      secretaria,
+      GRUPO.id,
+      persona.id,
+      'adherente',
+      null,
+    )
+    expect(nueva).toMatchObject({ categoria: 'adherente', unidadId: null, desde: fecha })
+    expect((await servicio.funcionesVigentes(persona.id, fecha)).map(({ rol }) => rol)).toEqual([
+      'directorDeGrupo',
+      'secretariaDeGrupo',
+    ])
+    expect(
+      (await servicio.funcionesVigentes(persona.id, '1969-12-30')).map(({ rol }) => rol),
+    ).toContain('dirigente')
+    expect(eventos.find((evento) => evento.accion === 'cambiarDeCategoria')).toMatchObject({
+      entidadId: nueva.id,
+      cambios: [
+        { campo: 'categoria', anterior: 'activo', nuevo: 'adherente' },
+        { campo: 'unidadId', anterior: ingreso.unidadId, nuevo: null },
+      ],
+    })
+  })
+
+  test('al pasar de adherente a dirigente gana el rol y se anula la pertenencia de hoy', async () => {
+    const { servicio, bd, eventos } = montarConBd()
+    const persona = await servicio.crearPersona(secretaria, valida, {
+      ...ingreso,
+      desde: fecha,
+      categoria: 'adherente',
+      unidadId: null,
+    })
+    await servicio.cambiarDeCategoria(secretaria, GRUPO.id, persona.id, 'activo', 'unidad_lob')
+    expect(await servicio.funcionesVigentes(persona.id, fecha)).toEqual([
+      { rol: 'dirigente', ambito: { tipo: 'grupo', id: GRUPO.id } },
+    ])
+    const [miembro] = await servicio.miembrosDelGrupo(GRUPO.id, fecha)
+    expect(miembro).toMatchObject({ categoria: 'activo', unidadId: 'unidad_lob' })
+    expect(
+      bd.values(sql`SELECT hasta < desde FROM pertenencias WHERE id = ${persona.pertenencia.id}`),
+    ).toEqual([[1]])
+    expect(eventos.find((evento) => evento.accion === 'cambiarDeCategoria')?.resumen?.anulada).toBe(
+      true,
+    )
   })
 })
 

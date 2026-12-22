@@ -25,6 +25,10 @@ describe('validarPersona', () => {
     expect(validarPersona(valida, HOY)).toEqual([])
   })
 
+  test('el responsable es opcional y puede quedar vacío', () => {
+    expect(validarPersona({ ...valida, responsable: '' }, HOY)).toEqual([])
+  })
+
   test('los nombres no pueden estar vacios ni ser solo espacios', () => {
     expect(campos({ ...valida, nombres: '' })).toEqual(['nombres'])
     expect(campos({ ...valida, nombres: '   ' })).toEqual(['nombres'])

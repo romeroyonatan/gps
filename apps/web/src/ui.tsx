@@ -209,6 +209,7 @@ export function Filtros<T extends string>(props: {
           key={uno.id}
           type="button"
           onClick={() => props.onElegir(uno.id)}
+          aria-pressed={uno.id === props.valor}
           className={`inline-flex min-h-9 items-center rounded-full border px-3 text-sm font-semibold ${
             props.valor === uno.id
               ? 'border-accent bg-accent text-accent-ink'

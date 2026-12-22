@@ -4,8 +4,43 @@ import {
   TIPOS_DE_DOCUMENTO,
   type TipoDeDocumento,
 } from '@gps/personas/dominio'
-import { TextInput } from 'react-native'
+import type { ReactNode } from 'react'
+import { TextInput, View } from 'react-native'
 import { CAMPO, Campo, Filtros } from '../src/ui'
+
+export function Documento(props: {
+  datos: DatosDePersona
+  onCambiar: (datos: DatosDePersona) => void
+  problema?: string
+  onBlur?: () => void
+  disabled?: boolean
+}) {
+  const { datos, onCambiar } = props
+  return (
+    <View className="gap-2">
+      <Campo etiqueta="Tipo de documento">
+        <Filtros
+          opciones={TIPOS_DE_DOCUMENTO.map(({ id, nombre }) => ({ id, etiqueta: nombre }))}
+          valor={datos.tipoDeDocumento}
+          deshabilitado={props.disabled}
+          onElegir={(tipo: TipoDeDocumento) => onCambiar({ ...datos, tipoDeDocumento: tipo })}
+        />
+      </Campo>
+      <Campo etiqueta="Número de documento" problema={props.problema}>
+        <TextInput
+          className={CAMPO}
+          accessibilityLabel="Número de documento"
+          editable={!props.disabled}
+          keyboardType={datos.tipoDeDocumento === 'dni' ? 'number-pad' : 'default'}
+          autoCapitalize="characters"
+          value={datos.numeroDeDocumento}
+          onChangeText={(numeroDeDocumento) => onCambiar({ ...datos, numeroDeDocumento })}
+          onBlur={props.onBlur}
+        />
+      </Campo>
+    </View>
+  )
+}
 
 /** Los datos personales de alguien, en el mismo orden y con los mismos
  *  controles en el alta y en la corrección. Es la gemela de
@@ -18,28 +53,14 @@ export function DatosPersonales(props: {
   datos: DatosDePersona
   onCambiar: (datos: DatosDePersona) => void
   problemaDe: (campo: Problema['campo']) => string | undefined
+  sinDocumento?: boolean
+  alCambiarLaFecha?: () => void
+  children?: ReactNode
 }) {
   const { datos, onCambiar, problemaDe } = props
 
   return (
     <>
-      <Campo etiqueta="Tipo de documento">
-        <Filtros
-          opciones={TIPOS_DE_DOCUMENTO.map((uno) => ({ id: uno.id, etiqueta: uno.nombre }))}
-          valor={datos.tipoDeDocumento}
-          onElegir={(tipo: TipoDeDocumento) => onCambiar({ ...datos, tipoDeDocumento: tipo })}
-        />
-      </Campo>
-
-      <Campo etiqueta="Número" problema={problemaDe('numeroDeDocumento')}>
-        <TextInput
-          className={CAMPO}
-          keyboardType="number-pad"
-          value={datos.numeroDeDocumento}
-          onChangeText={(numeroDeDocumento) => onCambiar({ ...datos, numeroDeDocumento })}
-        />
-      </Campo>
-
       <Campo etiqueta="Apellidos" problema={problemaDe('apellidos')}>
         <TextInput
           className={CAMPO}
@@ -65,9 +86,17 @@ export function DatosPersonales(props: {
           placeholder="aaaa-mm-dd"
           keyboardType="numbers-and-punctuation"
           value={datos.fechaDeNacimiento}
-          onChangeText={(fechaDeNacimiento) => onCambiar({ ...datos, fechaDeNacimiento })}
+          onChangeText={(fechaDeNacimiento) => {
+            onCambiar({ ...datos, fechaDeNacimiento })
+            props.alCambiarLaFecha?.()
+          }}
         />
       </Campo>
+
+      {props.children}
+      {!props.sinDocumento && (
+        <Documento datos={datos} onCambiar={onCambiar} problema={problemaDe('numeroDeDocumento')} />
+      )}
 
       <Campo etiqueta="Domicilio" problema={problemaDe('domicilio')}>
         <TextInput
@@ -88,6 +117,13 @@ export function DatosPersonales(props: {
           onChangeText={(telefonoDeContacto) => onCambiar({ ...datos, telefonoDeContacto })}
           keyboardType="phone-pad"
           autoComplete="tel"
+        />
+      </Campo>
+      <Campo etiqueta="Responsable (opcional)">
+        <TextInput
+          className={CAMPO}
+          value={datos.responsable ?? ''}
+          onChangeText={(responsable) => onCambiar({ ...datos, responsable })}
         />
       </Campo>
     </>
