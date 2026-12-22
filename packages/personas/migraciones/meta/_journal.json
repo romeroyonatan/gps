@@ -64,6 +64,13 @@
       "when": 1790033831963,
       "tag": "0008_datos-personales",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797887557599,
+      "tag": "0009_responsable",
+      "breakpoints": true
     }
   ]
 }

@@ -8,10 +8,13 @@ fragment PersonaCompleta on Persona {
   fechaDeNacimiento
   domicilio
   telefonoDeContacto
+  responsable
   pertenencia {
+    grupoId
     categoria
     unidadId
     desde
+    hasta
   }
   cargos {
     id
@@ -38,6 +41,51 @@ query Persona($personaId: ID!) {
   persona(personaId: $personaId) {
     ...PersonaCompleta
   }
+}
+
+query PersonaPorDocumento($tipoDeDocumento: TipoDeDocumento!, $numeroDeDocumento: String!) {
+  personaPorDocumento(tipoDeDocumento: $tipoDeDocumento, numeroDeDocumento: $numeroDeDocumento) {
+    id
+    nombres
+    apellidos
+    grupo {
+      id
+      nombre
+    }
+  }
+}
+
+mutation DarDeBaja($grupoId: ID!, $personaId: ID!) {
+  darDeBaja(grupoId: $grupoId, personaId: $personaId) {
+    desde
+    hasta
+  }
+}
+
+mutation CambiarDeCategoria($grupoId: ID!, $personaId: ID!, $categoria: Categoria!, $unidadId: ID) {
+  cambiarDeCategoria(
+    grupoId: $grupoId
+    personaId: $personaId
+    categoria: $categoria
+    unidadId: $unidadId
+  ) {
+    desde
+    hasta
+  }
+}
+
+mutation ReincorporarPersona(
+  $grupoId: ID!
+  $personaId: ID!
+  $categoria: Categoria!
+  $unidadId: ID
+) {
+  reincorporarPersona(
+    grupoId: $grupoId
+    personaId: $personaId
+    categoria: $categoria
+    unidadId: $unidadId
+  )
 }
 
 mutation AsignarCargo(

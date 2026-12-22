@@ -2,7 +2,9 @@ import {
   ErrorDeApi,
   useActor,
   useAsignarCargo,
+  useCambiarDeCategoria,
   useCambiarDeUnidad,
+  useDarDeBaja,
   useEditarPersona,
   useGrupo,
   useIntegrarEquipo,
@@ -12,9 +14,12 @@ import {
 } from '@gps/api'
 import { aFechaDeCalendario } from '@gps/core/fechas'
 import {
+  CATEGORIAS,
+  type Categoria,
   calcularEdad,
   type DatosDeCargo,
   type DatosDePersona,
+  estaAnulada,
   estaVigente,
   nombreCompleto,
   nombreDelCargo,
@@ -24,12 +29,15 @@ import {
   puedeAdministrarPlantelDeGrupo,
   puedeCambiarDeUnidad,
   TIPOS_DE_EQUIPO,
+  validarBaja,
+  validarCambioDeCategoria,
   validarCambioDeUnidad,
   validarPersona,
 } from '@gps/personas/dominio'
 import { type FormEvent, type ReactNode, useState } from 'react'
 import { useLocation } from 'wouter'
 import {
+  BOTON_AL_MARGEN,
   BOTON_PRINCIPAL,
   BOTON_SECUNDARIO,
   CAMPO,
@@ -39,6 +47,7 @@ import {
   ChipDeRama,
   Etiqueta,
   Falla,
+  Filtros,
   Nota,
   Seccion,
   Titulo,
@@ -51,6 +60,10 @@ import { Cargos, Unidades } from './Vinculos'
 type Persona = NonNullable<ReturnType<typeof usePersona>['data']>
 
 const SECRETARIA = 'secretaria'
+const etiquetaDeCategoria = (categoria: Categoria) =>
+  categoria === 'activo'
+    ? 'Dirigente'
+    : (CATEGORIAS.find(({ id }) => id === categoria)?.nombre ?? categoria)
 
 /** El `hasta` generado es opcional; el del dominio es `string | null` a secas.
  *  Se normaliza sólo en esta frontera, como en el resto de las pantallas. */
@@ -98,6 +111,11 @@ export function Persona(props: { grupoId: string; personaId: string }) {
   const revocarCargo = useRevocarCargo()
   const integrar = useIntegrarEquipo()
   const revocarEquipo = useRevocarIntegranteDeEquipo()
+  const baja = useDarDeBaja()
+  const cambiar = useCambiarDeCategoria()
+  const [accion, setAccion] = useState<'baja' | 'categoria' | null>(null)
+  const [categoria, setCategoria] = useState<Categoria | null>(null)
+  const [unidadNueva, setUnidadNueva] = useState<string | null>(null)
   const [agregando, agregar] = useState(false)
   const [nuevos, setNuevos] = useState<readonly DatosDeCargo[]>([])
   const [conSecretaria, setConSecretaria] = useState(false)
@@ -107,15 +125,40 @@ export function Persona(props: { grupoId: string; personaId: string }) {
   // La misma función pura que aplica el servidor: la pantalla no ofrece lo que
   // después se va a rechazar.
   const puede = actor !== null && puedeAdministrarPlantelDeGrupo(actor, props.grupoId)
+  const volver = `/grupos/${props.grupoId}/nomina`
+  if (baja.data?.darDeBaja) {
+    const periodo = baja.data.darDeBaja
+    return (
+      <>
+        <Volver href={volver}>Nómina</Volver>
+        <Titulo>
+          {estaAnulada({ ...periodo, hasta: periodo.hasta ?? null })
+            ? 'Pertenencia anulada'
+            : 'Baja registrada'}
+        </Titulo>
+      </>
+    )
+  }
 
   return (
-    <Pantalla
-      personaId={props.personaId}
-      volverA={`/grupos/${props.grupoId}/nomina`}
-      volverTexto="Nómina"
-    >
+    <Pantalla personaId={props.personaId} volverA={volver} volverTexto="Nómina">
       {(persona) => {
-        const unidad = grupo?.unidades.find((una) => una.id === persona.pertenencia.unidadId)
+        const unidades = grupo?.unidades ?? []
+        const unidad = unidades.find((una) => una.id === persona.pertenencia.unidadId)
+        const pertenencia = { ...persona.pertenencia, hasta: persona.pertenencia.hasta ?? null }
+        const puedeCambiarPertenencia =
+          puede && validarBaja(pertenencia, props.grupoId, ahora).length === 0
+        const categorias = CATEGORIAS.filter(
+          ({ id }) => id !== pertenencia.categoria && (id === 'adherente' || unidades.length > 0),
+        )
+        const destino = categoria
+          ? { categoria, unidadId: categoria === 'adherente' ? null : unidadNueva }
+          : null
+        const valido =
+          destino &&
+          validarCambioDeCategoria(pertenencia, props.grupoId, destino, unidades, ahora).length ===
+            0
+        const anterior = cambiar.data?.cambiarDeCategoria
         const edad = calcularEdad(persona.fechaDeNacimiento, ahora)
         const cargos = persona.cargos.filter((cargo) => vigente(cargo, ahora))
         const equipos = persona.equipos.filter((equipo) => vigente(equipo, ahora))
@@ -150,9 +193,7 @@ export function Persona(props: { grupoId: string; personaId: string }) {
             <Titulo>{nombreCompleto(persona)}</Titulo>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               {unidad && <ChipDeRama rama={unidad.rama} />}
-              <Chip>
-                {persona.pertenencia.categoria === 'activo' ? 'Dirigente' : 'Beneficiario'}
-              </Chip>
+              <Chip>{etiquetaDeCategoria(pertenencia.categoria)}</Chip>
             </div>
 
             <Seccion
@@ -187,6 +228,7 @@ export function Persona(props: { grupoId: string; personaId: string }) {
                     {persona.telefonoDeContacto}
                   </a>
                 </Dato>
+                <Dato nombre="Responsable">{persona.responsable || 'No cargado'}</Dato>
               </div>
             </Seccion>
 
@@ -203,7 +245,7 @@ export function Persona(props: { grupoId: string; personaId: string }) {
               {puede && puedeCambiarDeUnidad(persona.pertenencia) && (
                 <a
                   href={`/grupos/${props.grupoId}/personas/${persona.id}/rama`}
-                  className={`${BOTON_SECUNDARIO} mt-3`}
+                  className={`${BOTON_SECUNDARIO} mt-3 min-h-12 w-full sm:w-auto`}
                 >
                   Cambiar de rama
                 </a>
@@ -298,6 +340,100 @@ export function Persona(props: { grupoId: string; personaId: string }) {
                 (problema) => problema && <Falla key={problema.message}>{problema.message}</Falla>,
               )}
             </Seccion>
+
+            {puedeCambiarPertenencia && (
+              <div className="mt-5 border-t border-line pt-4">
+                <div className="flex flex-wrap gap-x-5">
+                  {categorias.length > 0 && (
+                    <button
+                      type="button"
+                      className={BOTON_AL_MARGEN}
+                      disabled={baja.isPending || cambiar.isPending}
+                      onClick={() => {
+                        cambiar.reset()
+                        setCategoria(null)
+                        setUnidadNueva(null)
+                        setAccion(accion === 'categoria' ? null : 'categoria')
+                      }}
+                    >
+                      Cambiar de categoría
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={BOTON_AL_MARGEN}
+                    disabled={baja.isPending || cambiar.isPending}
+                    onClick={() => {
+                      baja.reset()
+                      setAccion(accion === 'baja' ? null : 'baja')
+                    }}
+                  >
+                    Dar de baja
+                  </button>
+                </div>
+                {accion === 'categoria' && (
+                  <div className="mt-3 space-y-3">
+                    <Nota>El cambio rige desde hoy. Los cargos y equipos se conservan.</Nota>
+                    <Filtros
+                      opciones={categorias.map(({ id }) => ({
+                        id,
+                        etiqueta: etiquetaDeCategoria(id),
+                      }))}
+                      valor={categoria ?? pertenencia.categoria}
+                      onElegir={setCategoria}
+                    />
+                    {categoria && categoria !== 'adherente' && (
+                      <Unidades
+                        unidades={unidades}
+                        elegida={unidadNueva}
+                        onElegir={setUnidadNueva}
+                        etiqueta="Unidad nueva"
+                        directa
+                      />
+                    )}
+                    <button
+                      type="button"
+                      className={`${BOTON_SECUNDARIO} min-h-12 w-full sm:w-auto`}
+                      disabled={!valido || cambiar.isPending}
+                      onClick={() => {
+                        if (valido && destino)
+                          cambiar.mutate(
+                            { grupoId: props.grupoId, personaId: persona.id, ...destino },
+                            { onSuccess: () => setAccion(null) },
+                          )
+                      }}
+                    >
+                      {cambiar.isPending ? 'Guardando…' : 'Confirmar cambio'}
+                    </button>
+                    {cambiar.error && <Falla>{cambiar.error.message}</Falla>}
+                  </div>
+                )}
+                {accion === 'baja' && (
+                  <div className="mt-3 space-y-3">
+                    <Nota>
+                      Sale de la nómina desde hoy. Terminan sus cargos y Secretaría del grupo; el
+                      historial se conserva.
+                    </Nota>
+                    <button
+                      type="button"
+                      className={`${BOTON_SECUNDARIO} min-h-12 w-full sm:w-auto`}
+                      disabled={baja.isPending}
+                      onClick={() => baja.mutate({ grupoId: props.grupoId, personaId: persona.id })}
+                    >
+                      {baja.isPending ? 'Guardando…' : 'Confirmar baja'}
+                    </button>
+                    {baja.error && <Falla>{baja.error.message}</Falla>}
+                  </div>
+                )}
+                {accion === null && anterior && (
+                  <Nota>
+                    {estaAnulada({ ...anterior, hasta: anterior.hasta ?? null })
+                      ? 'Categoría cambiada. Pertenencia anterior anulada.'
+                      : 'Categoría cambiada.'}
+                  </Nota>
+                )}
+              </div>
+            )}
           </>
         )
       }}
@@ -328,6 +464,7 @@ export function EditarPersona(props: { grupoId: string; personaId: string }) {
           fechaDeNacimiento: persona.fechaDeNacimiento,
           domicilio: persona.domicilio,
           telefonoDeContacto: persona.telefonoDeContacto,
+          responsable: persona.responsable,
         }
 
         function enviar(evento: FormEvent) {

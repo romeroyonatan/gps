@@ -3,19 +3,33 @@ import {
   useActor,
   useCerrarUnidad,
   useGrupo,
+  usePersonasDelGrupo,
   useReabrirUnidad,
+  useRegistrarPases,
   useUnidadesCerradas,
 } from '@gps/api'
+import { aFechaDeCalendario } from '@gps/core/fechas'
 import { puedeAdministrarUnidades } from '@gps/estructura/dominio'
+import {
+  nombreCompleto,
+  type UnidadDelPase,
+  unidadesDeLaMismaRama,
+  validarPase,
+} from '@gps/personas/dominio'
 import { Link, useLocalSearchParams } from 'expo-router'
-import { Pressable, Text, View } from 'react-native'
+import { useState } from 'react'
+import { Pressable, Text, TextInput, View } from 'react-native'
 import {
   Accion,
   AccionAlMargen,
   BotonSecundario,
+  CAMPO,
+  Campo,
   Cargando,
+  Casilla,
   ChipDeRama,
   Falla,
+  Filtros,
   Marco,
   Nota,
   Titulo,
@@ -25,6 +39,114 @@ import {
 
 const mensajeDe = (error: Error) =>
   error instanceof ErrorDeApi ? error.errores.join(' ') : error.message
+
+function VaciarUnidad({
+  grupoId,
+  origen,
+  unidades,
+}: {
+  grupoId: string
+  origen: UnidadDelPase
+  unidades: readonly UnidadDelPase[]
+}) {
+  const nomina = usePersonasDelGrupo(grupoId)
+  const registrar = useRegistrarPases()
+  const ahora = new Date()
+  const [fecha, setFecha] = useState(aFechaDeCalendario(ahora))
+  const [destinoId, setDestino] = useState('')
+  const [omitidos, setOmitidos] = useState<readonly string[]>([])
+  const destinos = unidadesDeLaMismaRama(origen, unidades)
+  const destino = destinos.length === 1 ? (destinos[0]?.id ?? '') : destinoId
+  const integrantes =
+    nomina.data?.personas.filter(({ pertenencia }) => pertenencia.unidadId === origen.id) ?? []
+  const beneficiarios = integrantes.filter(
+    ({ pertenencia }) => pertenencia.categoria === 'beneficiario',
+  )
+  const elegidos = beneficiarios.filter(({ id }) => !omitidos.includes(id))
+  const solicitudes = elegidos.map(({ id, pertenencia }) => {
+    const pase = {
+      personaId: id,
+      unidadDeOrigenId: origen.id,
+      unidadDestinoId: destino,
+      categoria: 'beneficiario' as const,
+    }
+    const problema =
+      destino &&
+      validarPase(
+        pase,
+        { ...pertenencia, unidadId: pertenencia.unidadId ?? null },
+        fecha,
+        unidades,
+        ahora,
+      )[0]
+    return { pase, problema }
+  })
+  const invalido = solicitudes.find(({ problema }) => problema)?.problema
+
+  if (registrar.isSuccess) return <Nota>Pases registrados. Volvé a intentar cerrar la unidad.</Nota>
+  if (nomina.isPending) return <Cargando>Consultando la nómina…</Cargando>
+  if (nomina.error) return <Falla>{mensajeDe(nomina.error)}</Falla>
+
+  return (
+    <View className="mt-3 gap-3">
+      {integrantes.length !== beneficiarios.length && (
+        <Nota>Los dirigentes cambian de unidad desde su ficha.</Nota>
+      )}
+      {beneficiarios.length > 0 &&
+        (destinos.length === 0 ? (
+          <Nota>No hay otra unidad abierta de esta rama.</Nota>
+        ) : (
+          <>
+            <Text className="text-sm font-semibold text-ink">
+              Pasar a otra unidad de la misma rama
+            </Text>
+            <Filtros
+              opciones={destinos.map(({ id, nombre }) => ({ id, etiqueta: nombre }))}
+              valor={destino}
+              onElegir={setDestino}
+            />
+            <Campo etiqueta="Fecha del pase">
+              <TextInput
+                className={CAMPO}
+                accessibilityLabel="Fecha del pase"
+                placeholder="aaaa-mm-dd"
+                keyboardType="numbers-and-punctuation"
+                value={fecha}
+                onChangeText={setFecha}
+              />
+            </Campo>
+            <View>
+              {beneficiarios.map((persona) => (
+                <Casilla
+                  key={persona.id}
+                  marcada={!omitidos.includes(persona.id)}
+                  onCambiar={() =>
+                    setOmitidos(
+                      omitidos.includes(persona.id)
+                        ? omitidos.filter((id) => id !== persona.id)
+                        : [...omitidos, persona.id],
+                    )
+                  }
+                >
+                  <Text className="text-sm text-ink">{nombreCompleto(persona)}</Text>
+                </Casilla>
+              ))}
+            </View>
+            {invalido && <Falla>{invalido.mensaje}</Falla>}
+            {registrar.error && <Falla>{mensajeDe(registrar.error)}</Falla>}
+            <BotonSecundario
+              disabled={!destino || !solicitudes.length || Boolean(invalido) || registrar.isPending}
+              onPress={() =>
+                registrar.mutate({ grupoId, fecha, pases: solicitudes.map(({ pase }) => pase) })
+              }
+            >
+              {registrar.isPending ? 'Guardando…' : `Confirmar pase (${solicitudes.length})`}
+            </BotonSecundario>
+          </>
+        ))}
+    </View>
+  )
+}
 
 export default function Pantalla() {
   const { id } = useLocalSearchParams<{ id: string }>()
@@ -37,7 +159,7 @@ export default function Pantalla() {
   const errorDeConsulta = errorDelGrupo ?? cerradas.error
 
   return (
-    <Marco>
+    <Marco keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       <Volver href={`/grupos/${id}/mas`}>Más</Volver>
       <Titulo acompaña="Cada unidad conserva su historia. Una cerrada se reabre; su nombre no se reutiliza.">
         Unidades
@@ -82,11 +204,17 @@ export default function Pantalla() {
                       onPress={() => cerrar.mutate({ grupoId: id, unidadId: unidad.id })}
                       disabled={cerrar.isPending}
                     >
-                      Cerrar
+                      Cerrar unidad
                     </AccionAlMargen>
                   </View>
                   {cerrar.error && cerrar.variables?.unidadId === unidad.id && (
-                    <Falla>{mensajeDe(cerrar.error)}</Falla>
+                    <>
+                      <Falla>{mensajeDe(cerrar.error)}</Falla>
+                      {cerrar.error instanceof ErrorDeApi &&
+                        cerrar.error.codigos.includes('UnidadConPersonas') && (
+                          <VaciarUnidad grupoId={id} origen={unidad} unidades={grupo.unidades} />
+                        )}
+                    </>
                   )}
                 </View>
               ))

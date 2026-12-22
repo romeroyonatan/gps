@@ -99,6 +99,7 @@ function personasFalsas(miembros: readonly Miembro[]): Personas {
               fechaDeNacimiento: '1950-01-01',
               domicilio: 'Av. Siempre Viva 742',
               telefonoDeContacto: '11 5555-1234',
+              responsable: '',
               creadoEn: HORA,
               actualizadoEn: HORA,
             },

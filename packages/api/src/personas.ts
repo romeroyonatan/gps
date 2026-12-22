@@ -1,16 +1,20 @@
 import { useQuery } from '@tanstack/react-query'
 import {
   AsignarCargoDocument,
+  CambiarDeCategoriaDocument,
   CambiarDeUnidadDocument,
   CerrarUnidadDocument,
   CrearPersonaDocument,
+  DarDeBajaDocument,
   EditarPersonaDocument,
   IntegrarEquipoDocument,
   JefesDeGruposDocument,
   PersonaDocument,
+  PersonaPorDocumentoDocument,
   PersonasDocument,
   PonerEnMarchaDocument,
   RegistrarPasesDocument,
+  ReincorporarPersonaDocument,
   RevocarCargoDocument,
   RevocarIntegranteDeEquipoDocument,
 } from './generated/graphql'
@@ -73,6 +77,10 @@ export const useRegistrarPases = () => useMutacion(RegistrarPasesDocument, PERSO
  *  `personaActual`: cambiar un cargo cambia lo que esa persona puede hacer, y
  *  si se lo cambió a sí misma tiene que verlo ya. */
 const PLANTEL = [PERSONAS, ['personaActual']]
+export const useCambiarDeCategoria = () => useMutacion(CambiarDeCategoriaDocument, ...PLANTEL)
+export const useDarDeBaja = () => useMutacion(DarDeBajaDocument, ...PLANTEL, ['jefesDeGrupos'])
+export const useBuscarPorDocumento = () => useMutacion(PersonaPorDocumentoDocument)
+export const useReincorporarPersona = () => useMutacion(ReincorporarPersonaDocument, ...PLANTEL)
 export const useAsignarCargo = () => useMutacion(AsignarCargoDocument, ...PLANTEL)
 export const useRevocarCargo = () => useMutacion(RevocarCargoDocument, ...PLANTEL)
 export const useIntegrarEquipo = () => useMutacion(IntegrarEquipoDocument, ...PLANTEL)

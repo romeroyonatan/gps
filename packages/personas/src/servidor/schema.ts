@@ -16,6 +16,7 @@ import type {
   PersonaConVinculos,
   Pertenencia,
 } from '../dominio/vinculos'
+import type { CoincidenciaDeDocumento } from './servicio'
 
 export function registrarSchema(builder: Builder): void {
   // Los valores son los ids del dominio, en minuscula y no gritados como manda
@@ -61,11 +62,10 @@ export function registrarSchema(builder: Builder): void {
     'Como esta compuesta una unidad. Es un hecho del grupo, no de sus personas.',
   )
 
-  // No expone grupoId: la query ya filtra por grupo, y devolverlo en cada fila
-  // seria repetir el argumento de la consulta.
   const PertenenciaRef = builder.objectRef<Pertenencia>('Pertenencia').implement({
     description: 'Como y desde cuando una persona pertenece a su grupo.',
     fields: (t) => ({
+      grupoId: t.exposeID('grupoId'),
       categoria: t.field({ type: CategoriaRef, resolve: (p) => p.categoria }),
       unidadId: t.exposeID('unidadId', {
         nullable: true,
@@ -75,6 +75,7 @@ export function registrarSchema(builder: Builder): void {
       desde: t.exposeString('desde', {
         description: 'Fecha de calendario en formato aaaa-mm-dd, sin hora ni zona horaria.',
       }),
+      hasta: t.exposeString('hasta', { nullable: true }),
     }),
   })
 
@@ -138,6 +139,7 @@ export function registrarSchema(builder: Builder): void {
       }),
       domicilio: t.exposeString('domicilio'),
       telefonoDeContacto: t.exposeString('telefonoDeContacto'),
+      responsable: t.exposeString('responsable'),
       pertenencia: t.field({ type: PertenenciaRef, resolve: (persona) => persona.pertenencia }),
       cargos: t.field({
         type: [CargoRef],
@@ -164,6 +166,7 @@ export function registrarSchema(builder: Builder): void {
       fechaDeNacimiento: t.string({ required: true }),
       domicilio: t.string({ required: true }),
       telefonoDeContacto: t.string({ required: true }),
+      responsable: t.string(),
     }),
   })
 
@@ -208,6 +211,43 @@ export function registrarSchema(builder: Builder): void {
     }),
   )
 
+  const GrupoDeCoincidencia = builder
+    .objectRef<NonNullable<CoincidenciaDeDocumento['grupo']>>('GrupoDeCoincidencia')
+    .implement({
+      fields: (t) => ({ id: t.exposeID('id'), nombre: t.exposeString('nombre') }),
+    })
+  const CoincidenciaRef = builder
+    .objectRef<CoincidenciaDeDocumento>('CoincidenciaDeDocumento')
+    .implement({
+      fields: (t) => ({
+        id: t.exposeID('id'),
+        nombres: t.exposeString('nombres'),
+        apellidos: t.exposeString('apellidos'),
+        grupo: t.field({
+          type: GrupoDeCoincidencia,
+          nullable: true,
+          resolve: (coincidencia) => coincidencia.grupo,
+        }),
+      }),
+    })
+  builder.queryField('personaPorDocumento', (t) =>
+    t.field({
+      type: CoincidenciaRef,
+      nullable: true,
+      description: 'Busca una persona por documento. Sólo devuelve su nombre y el grupo vigente.',
+      args: {
+        tipoDeDocumento: t.arg({ type: TipoDeDocumentoRef, required: true }),
+        numeroDeDocumento: t.arg.string({ required: true }),
+      },
+      resolve: (_padre, args, contexto) =>
+        contexto.personas.personaPorDocumento(
+          alcanceDe(contexto),
+          args.tipoDeDocumento,
+          args.numeroDeDocumento,
+        ),
+    }),
+  )
+
   builder.mutationField('crearPersona', (t) =>
     t.field({
       type: PersonaRef,
@@ -223,7 +263,7 @@ export function registrarSchema(builder: Builder): void {
         const ingreso: DatosDeIngreso = {
           grupoId: String(args.ingreso.grupoId),
           categoria: args.ingreso.categoria,
-          unidadId: args.ingreso.unidadId === undefined ? null : String(args.ingreso.unidadId),
+          unidadId: args.ingreso.unidadId == null ? null : String(args.ingreso.unidadId),
           desde: args.ingreso.desde,
           cargos: args.ingreso.cargos.map((cargo) => ({
             cargo: cargo.cargo,
@@ -279,6 +319,66 @@ export function registrarSchema(builder: Builder): void {
           alcanceDe(contexto),
           String(args.personaId),
           args.datos,
+        )
+        return true
+      },
+    }),
+  )
+
+  builder.mutationField('darDeBaja', (t) =>
+    t.field({
+      type: PertenenciaRef,
+      description: 'Termina la pertenencia y los cargos y equipos de ese grupo desde hoy.',
+      args: { grupoId: t.arg.id({ required: true }), personaId: t.arg.id({ required: true }) },
+      resolve: (_padre, args, contexto) =>
+        contexto.personas.darDeBaja(
+          alcanceDe(contexto),
+          String(args.grupoId),
+          String(args.personaId),
+        ),
+    }),
+  )
+
+  builder.mutationField('cambiarDeCategoria', (t) =>
+    t.field({
+      type: PertenenciaRef,
+      description:
+        'Reemplaza desde hoy la categoría y unidad, y devuelve la pertenencia anterior con su fecha de fin.',
+      args: {
+        grupoId: t.arg.id({ required: true }),
+        personaId: t.arg.id({ required: true }),
+        categoria: t.arg({ type: CategoriaRef, required: true }),
+        unidadId: t.arg.id(),
+      },
+      resolve: async (_padre, args, contexto) => {
+        const { anterior } = await contexto.personas.cambiarDeCategoria(
+          alcanceDe(contexto),
+          String(args.grupoId),
+          String(args.personaId),
+          args.categoria,
+          args.unidadId == null ? null : String(args.unidadId),
+        )
+        return anterior
+      },
+    }),
+  )
+
+  builder.mutationField('reincorporarPersona', (t) =>
+    t.boolean({
+      description: 'Abre una pertenencia desde hoy reutilizando una ficha sin pertenencia vigente.',
+      args: {
+        grupoId: t.arg.id({ required: true }),
+        personaId: t.arg.id({ required: true }),
+        categoria: t.arg({ type: CategoriaRef, required: true }),
+        unidadId: t.arg.id(),
+      },
+      resolve: async (_padre, args, contexto) => {
+        await contexto.personas.reincorporarPersona(
+          alcanceDe(contexto),
+          String(args.grupoId),
+          String(args.personaId),
+          args.categoria,
+          args.unidadId == null ? null : String(args.unidadId),
         )
         return true
       },

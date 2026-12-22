@@ -24,6 +24,7 @@ function miembro(
       fechaDeNacimiento: '2010-01-01',
       domicilio: 'Av. Siempre Viva 742',
       telefonoDeContacto: '11 5555-1234',
+      responsable: '',
       creadoEn: new Date(0),
       actualizadoEn: new Date(0),
     },

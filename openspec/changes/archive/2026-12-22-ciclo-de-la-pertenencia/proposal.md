@@ -20,7 +20,8 @@ incorporar a alguien que ya estuvo: su documento choca con su propia ficha y el 
   pertenencia vigente, ofrece reincorporarlo reutilizando su ficha. Si está en otro grupo,
   avisa que corresponde un pase.
 - **Búsqueda por documento con límite**, para jefatura, Secretaría y Administración diocesana:
-  diez consultas por minuto por persona. Muestra sólo
+  diez resultados solicitados por minuto por persona, contando también el estado de un
+  documento duplicado en el alta. Ambos caminos que revelan datos se auditan. Muestra sólo
   nombre, apellido y grupo actual. La reutiliza después el pase entre grupos.
 - **Responsable** opcional en la ficha: el nombre de la madre, el padre o el tutor.
 - **BREAKING**: un documento ya cargado deja de rechazar el alta y pasa a ofrecer la

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import type { Config } from '@gps/core'
+import { alcanceSinLimites, type Config } from '@gps/core'
+import { aFechaDeCalendario } from '@gps/core/fechas'
 import { execute, parse } from 'graphql'
 import { crearAlmacenamientoEnMemoria } from '../src/almacenamiento'
 import { crearBd } from '../src/bd'
@@ -61,7 +62,7 @@ async function montar() {
       variableValues: variables,
     })
 
-  return { contexto, consultar, entrar, como }
+  return { contexto, consultar, entrar, como, reloj }
 }
 
 /** El largo de una lista que el test ya verificó que vino sin errores. */
@@ -222,6 +223,85 @@ describe('invitaciones', () => {
       }),
     ).rejects.toThrow()
   })
+})
+
+test('GraphQL limita los datos del documento y respeta los permisos por operación', async () => {
+  const { contexto, consultar, entrar, como } = await montar()
+  const jefatura = await entrar('jefatura')
+  const comisionado = await entrar('comisionado')
+  const { alcance } = await como(jefatura.secreto)
+  const grupoId = alcance?.gruposVisibles[0] ?? ''
+  if (!alcance || !grupoId) throw new Error('Falta el alcance de la jefatura de prueba.')
+  const [persona] = await contexto.personas.listarPersonas(alcance, grupoId)
+  if (!persona) throw new Error('Falta una persona en el grupo de prueba.')
+  const buscar =
+    'query ($t: TipoDeDocumento!, $n: String!) { personaPorDocumento(tipoDeDocumento: $t, numeroDeDocumento: $n) { id nombres apellidos grupo { id } } }'
+  const documento = { t: persona.tipoDeDocumento, n: persona.numeroDeDocumento }
+  expect((await consultar(jefatura.secreto, buscar, documento)).data).toEqual({
+    personaPorDocumento: {
+      id: persona.id,
+      nombres: persona.nombres,
+      apellidos: persona.apellidos,
+      grupo: { id: grupoId },
+    },
+  })
+  expect(codigos(await consultar(comisionado.secreto, buscar, documento))).toEqual([
+    'CambioDeAutoridadDenegado',
+  ])
+})
+
+test('la baja revoca la invitación pendiente y excluye a la persona de Afiliación', async () => {
+  const { contexto, reloj } = await montar()
+  const alcance = alcanceSinLimites()
+  const fecha = aFechaDeCalendario(reloj.ahora())
+  const distrito = await contexto.estructura.crearDistrito(alcance, { numero: 99, zona: 'Sur' })
+  const grupo = await contexto.estructura.crearGrupo(alcance, {
+    numero: 999,
+    nombre: 'Grupo de prueba',
+    distritoId: distrito.id,
+  })
+  const unidad = await contexto.estructura.abrirUnidad(alcance, {
+    grupoId: grupo.id,
+    rama: 'scouts',
+    sexo: 'mixta',
+    nombre: 'San Jorge',
+  })
+  const datos = {
+    tipoDeDocumento: 'dni' as const,
+    numeroDeDocumento: '99999001',
+    nombres: 'Ana',
+    apellidos: 'Pérez',
+    fechaDeNacimiento: '1990-01-01',
+    domicilio: 'Una calle',
+    telefonoDeContacto: '123',
+  }
+  const ingreso = {
+    grupoId: grupo.id,
+    unidadId: unidad.id,
+    categoria: 'activo' as const,
+    desde: fecha,
+    cargos: [],
+  }
+  const sale = await contexto.personas.crearPersona(alcance, datos, ingreso)
+  const queda = await contexto.personas.crearPersona(
+    alcance,
+    { ...datos, numeroDeDocumento: '99999002' },
+    ingreso,
+  )
+  const invitacion = await contexto.auth.emitirInvitacion(alcance.actor, {
+    tipo: 'activacion',
+    personaId: sale.id,
+  })
+  expect((await contexto.auth.mirarInvitacion(invitacion.secreto)).estado).toBe('valida')
+
+  await contexto.personas.darDeBaja(alcance, grupo.id, sale.id)
+
+  expect((await contexto.auth.mirarInvitacion(invitacion.secreto)).estado).toBe('revocada')
+  const [declaracion] = await contexto.afiliacion.declarar(fecha, grupo.id)
+  expect(declaracion).toBeDefined()
+  if (!declaracion) throw new Error('Falta la declaración de prueba.')
+  const afiliados = await contexto.afiliacion.listarAfiliados(declaracion.id)
+  expect(afiliados.map(({ personaId }) => personaId)).toEqual([queda.id])
 })
 
 describe('alcance entre grupos', () => {

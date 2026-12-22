@@ -9,8 +9,7 @@ import type { DatosDeIngreso } from './vinculos'
  *  strings sueltos porque el formulario tiene que marcar el input que falla: un
  *  cartel generico arriba obliga a leer y adivinar cual era.
  *
- *  Ni tipoDeDocumento ni categoria estan en la union: no pueden fallar, lo
- *  garantizan sus tipos del lado de TypeScript y sus enums del lado de GraphQL. */
+ *  Los enums garantizan que la categoría exista, no que el cambio sea válido. */
 export interface Problema {
   readonly campo:
     | 'numeroDeDocumento'
@@ -19,6 +18,8 @@ export interface Problema {
     | 'fechaDeNacimiento'
     | 'domicilio'
     | 'telefonoDeContacto'
+    | 'pertenencia'
+    | 'categoria'
     | 'unidad'
     | 'desde'
     | 'cargos'
@@ -36,6 +37,20 @@ const FORMATO = {
     esperado: 'Un pasaporte tiene entre 5 y 15 caracteres alfanuméricos.',
   },
 } as const
+
+export function validarDocumento(
+  tipo: DatosDePersona['tipoDeDocumento'],
+  numero: string,
+): Problema | null {
+  const normalizado = normalizarNumero(numero)
+  if (!normalizado) {
+    return { campo: 'numeroDeDocumento', mensaje: 'El número de documento no puede estar vacío.' }
+  }
+  const formato = FORMATO[tipo]
+  return formato.expresion.test(normalizado)
+    ? null
+    : { campo: 'numeroDeDocumento', mensaje: formato.esperado }
+}
 
 /** Las reglas que tiene que cumplir el alta de una persona. Devuelve la lista de
  *  problemas, vacia si esta todo bien. Acumula: no corta en el primero.
@@ -65,18 +80,8 @@ export function validarPersona(datos: DatosDePersona, hoy: Date): readonly Probl
     })
   }
 
-  // Se valida el numero ya normalizado, que es como se va a guardar: si no, un
-  // DNI escrito con puntos -como lo escribe todo el mundo- daria invalido.
-  const numero = normalizarNumero(datos.numeroDeDocumento)
-  const formato = FORMATO[datos.tipoDeDocumento]
-  if (!numero) {
-    problemas.push({
-      campo: 'numeroDeDocumento',
-      mensaje: 'El número de documento no puede estar vacío.',
-    })
-  } else if (!formato.expresion.test(numero)) {
-    problemas.push({ campo: 'numeroDeDocumento', mensaje: formato.esperado })
-  }
+  const problemaDeDocumento = validarDocumento(datos.tipoDeDocumento, datos.numeroDeDocumento)
+  if (problemaDeDocumento) problemas.push(problemaDeDocumento)
 
   if (!esFechaDeCalendario(datos.fechaDeNacimiento)) {
     problemas.push({
@@ -101,6 +106,22 @@ export function validarPersona(datos: DatosDePersona, hoy: Date): readonly Probl
   return problemas
 }
 
+export function validarUnidadDeLaCategoria(
+  ingreso: Pick<DatosDeIngreso, 'categoria' | 'unidadId'>,
+  unidadesAbiertas: readonly Pick<Unidad, 'id'>[],
+): readonly Problema[] {
+  const esAdherente = ingreso.categoria === 'adherente'
+  if (ingreso.unidadId === null) {
+    return esAdherente ? [] : [{ campo: 'unidad', mensaje: 'Elegí la unidad a la que pertenece.' }]
+  }
+  if (esAdherente) {
+    return [{ campo: 'unidad', mensaje: 'Un adherente no pertenece a ninguna unidad.' }]
+  }
+  return unidadesAbiertas.some((unidad) => unidad.id === ingreso.unidadId)
+    ? []
+    : [{ campo: 'unidad', mensaje: 'El grupo no tiene abierta esa unidad.' }]
+}
+
 /** Las reglas que tiene que cumplir el ingreso de una persona a un grupo.
  *  Devuelve la lista de problemas, vacia si esta todo bien. Acumula: no corta
  *  en el primero.
@@ -122,22 +143,7 @@ export function validarIngreso(
   unidadesAbiertas: readonly Pick<Unidad, 'id'>[],
   hoy: Date,
 ): readonly Problema[] {
-  const problemas: Problema[] = []
-  const esAdherente = ingreso.categoria === 'adherente'
-
-  if (esAdherente && ingreso.unidadId !== null) {
-    problemas.push({
-      campo: 'unidad',
-      mensaje: 'Un adherente no pertenece a ninguna unidad.',
-    })
-  } else if (!esAdherente && ingreso.unidadId === null) {
-    problemas.push({ campo: 'unidad', mensaje: 'Elegí la unidad a la que pertenece.' })
-  } else if (
-    ingreso.unidadId !== null &&
-    !unidadesAbiertas.some((unidad) => unidad.id === ingreso.unidadId)
-  ) {
-    problemas.push({ campo: 'unidad', mensaje: 'El grupo no tiene abierta esa unidad.' })
-  }
+  const problemas = [...validarUnidadDeLaCategoria(ingreso, unidadesAbiertas)]
 
   if (!esFechaDeCalendario(ingreso.desde)) {
     problemas.push({

@@ -1,9 +1,11 @@
+# pertenencia
+
 ## Purpose
 
 Cómo empieza, cambia y termina la pertenencia de una persona a un grupo: la baja, el cambio
 de categoría, la reincorporación de alguien que ya estuvo y la búsqueda por documento.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Quién cambia la pertenencia
 La baja, el cambio de categoría y la reincorporación SHALL poder registrarlos la jefatura y
@@ -72,10 +74,10 @@ ese mismo día, queda anulada y la nueva la reemplaza desde hoy.
 - **THEN** figura como dirigente desde hoy, nunca figuró como beneficiario, y la pertenencia anulada sigue en el historial
 
 ### Requirement: Buscar a una persona por documento
-El sistema SHALL permitir a la jefatura y la Secretaría de un grupo, y a Administración
-diocesana, buscar a una persona por tipo y número de documento, aunque no sea de su grupo. El resultado MUST mostrar sólo nombre,
-apellido y grupo actual, si tiene. Cada persona autenticada MUST poder hacer como máximo diez
-búsquedas por minuto, se encuentre o no a alguien.
+Jefatura, Secretaría y Administración diocesana SHALL poder buscar por tipo y número de
+documento, incluso fuera de su grupo. El resultado MUST mostrar sólo nombre, apellido y grupo
+actual. El sistema MUST limitar a diez por minuto por persona, contando aciertos, búsquedas
+sin resultado y altas duplicadas, pero no altas exitosas.
 
 #### Scenario: Persona de otro grupo
 - **WHEN** la jefatura busca un documento de alguien de otro grupo
@@ -89,6 +91,10 @@ búsquedas por minuto, se encuentre o no a alguien.
 - **WHEN** una persona hace la undécima búsqueda en el mismo minuto
 - **THEN** el sistema la rechaza con un mensaje que dice cuándo puede volver a intentar
 
+#### Scenario: Límite compartido con el alta
+- **WHEN** la persona agotó el límite y se intenta un alta con un documento duplicado
+- **THEN** el sistema rechaza sin revelar el estado del duplicado; un alta con un documento nuevo sigue permitida
+
 #### Scenario: Administración diocesana
 - **WHEN** Administración busca el documento de quien va a designar como primera jefatura
 - **THEN** ve su nombre, su apellido y su grupo actual, si tiene
@@ -96,6 +102,14 @@ búsquedas por minuto, se encuentre o no a alguien.
 #### Scenario: Sin función habilitada
 - **WHEN** alguien que no es jefatura ni Secretaría de ningún grupo, ni Administración diocesana, busca un documento
 - **THEN** el sistema deniega la búsqueda
+
+### Requirement: Auditar la búsqueda por documento
+El sistema MUST auditar las búsquedas y las respuestas que revelan un duplicado en el alta,
+con la cantidad de resultados y sin el documento buscado.
+
+#### Scenario: No se puede registrar la lectura
+- **WHEN** falla la auditoría de la búsqueda o de una respuesta con duplicado
+- **THEN** el sistema no devuelve el resultado
 
 ### Requirement: Reincorporar a una persona
 El alta SHALL buscar el documento antes de crear la persona. Si es de alguien sin

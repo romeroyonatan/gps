@@ -56,6 +56,13 @@ export function destinosDelPase(
   ]
 }
 
+export function unidadesDeLaMismaRama<U extends UnidadDelPase>(
+  origen: UnidadDelPase,
+  unidades: readonly U[],
+): U[] {
+  return unidades.filter((unidad) => unidad.id !== origen.id && unidad.rama === origen.rama)
+}
+
 /** Cual de los destinos viene elegido. Si hay uno solo, ese: elegir entre uno
  *  no es elegir. Si hay varios, el de una unidad del mismo sexo que la de
  *  origen, y solo si es uno solo: de la Manada masculina a la Tropa masculina.
@@ -183,13 +190,19 @@ export function validarPase(
     })
   } else if (origen === undefined) {
     problemas.push({ campo: 'unidad', mensaje: 'El grupo no tiene abierta esa unidad.' })
-  } else if (
-    !destinosDelPase(origen, unidadesAbiertas).some(
+  } else {
+    const dentroDeLaRama =
+      pase.categoria === 'beneficiario' &&
+      unidadesDeLaMismaRama(origen, unidadesAbiertas).some(
+        (unidad) => unidad.id === pase.unidadDestinoId,
+      )
+    const deCeremonia = destinosDelPase(origen, unidadesAbiertas).some(
       (destino) =>
         destino.unidad.id === pase.unidadDestinoId && destino.categoria === pase.categoria,
     )
-  ) {
-    problemas.push({ campo: 'unidad', mensaje: 'De esa unidad no se pasa a esa otra.' })
+    if (!dentroDeLaRama && !deCeremonia) {
+      problemas.push({ campo: 'unidad', mensaje: 'De esa unidad no se pasa a esa otra.' })
+    }
   }
 
   problemas.push(...problemasDeLaFechaDelCambio(fecha, pertenencia.desde, hoy))

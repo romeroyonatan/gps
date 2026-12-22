@@ -13,9 +13,7 @@ export default function Pantalla() {
   return (
     <Marco keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       <Volver href={`/grupos/${id}/nomina`}>Nómina</Volver>
-      <Titulo acompaña="El alta registra la pertenencia desde una fecha. No afilia: la afiliación se cobra en la próxima declaración.">
-        Alta de persona
-      </Titulo>
+      <Titulo>Nueva persona</Titulo>
 
       {isPending && <Cargando>Consultando el grupo…</Cargando>}
       {!grupo && !isPending && <Vacio>No hay ningún grupo abierto con esa dirección.</Vacio>}

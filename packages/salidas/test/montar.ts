@@ -55,6 +55,7 @@ export const persona = (id: string, apellidos: string): Persona => ({
   fechaDeNacimiento: '2010-05-01',
   domicilio: 'Av. Siempre Viva 742',
   telefonoDeContacto: '11 5555-1234',
+  responsable: '',
   creadoEn: HORA,
   actualizadoEn: HORA,
 })
